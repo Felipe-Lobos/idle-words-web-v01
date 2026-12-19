@@ -10,7 +10,7 @@ Requiere Node 20 o superior (probado con Node 24).
 
 ```bash
 npm install
-npm run dev          # servidor de desarrollo de Vite
+npm run dev          # servidor de desarrollo de Vite en /idle-words-web-v01/
 npm test             # pruebas con Vitest (una pasada)
 npm run test:watch   # pruebas en modo vigilancia
 npm run typecheck    # TypeScript estricto sin emitir
@@ -136,6 +136,14 @@ Resultado de referencia con `npm run simulate` (85 % de aciertos, límite 5, 10 
 | 8 | 43 | 1,52 ✨/s |
 
 Chispas ganadas respondiendo (5877) > producción pasiva (3967). El objetivo de referencia (~8 cartas el día 1, ~40 tras 8 días, ~1,5 ✨/s) se cumple aproximadamente; la ampliación a 100 palabras y 6 idiomas no rompe la economía.
+
+## Despliegue en GitHub Pages
+
+La web se publica automáticamente con GitHub Actions (`.github/workflows/deploy-pages.yml`) en cada push a `main` o al lanzarlo a mano: instala dependencias con `npm ci`, ejecuta los tests, compila con Vite y publica `dist/` como artefacto de Pages. En GitHub, Settings → Pages → Build and deployment → Source debe estar seleccionado **GitHub Actions**.
+
+URL publicada: <https://felipe-lobos.github.io/idle-words-web-v01/>
+
+Vite usa `base: '/idle-words-web-v01/'` en `vite.config.ts`; si cambias el nombre del repositorio o usas un dominio propio, ajusta esa base.
 
 ## Créditos de arte
 
