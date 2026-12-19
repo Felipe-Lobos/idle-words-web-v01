@@ -57,9 +57,8 @@ export function createAlbumsTab(state: GameState): HTMLElement {
       headerChildren.push(
         h('span', {
           class: 'album-block__medal',
-          text: '🏅',
+          text: TEXT.albums.medalBadge,
           title: TEXT.albums.medal,
-          attrs: { 'aria-label': TEXT.albums.medal, role: 'img' },
         }),
       );
     }
@@ -73,10 +72,10 @@ export function createAlbumsTab(state: GameState): HTMLElement {
           {
             class: 'album-card album-card--unowned',
             title: TEXT.albums.unowned,
-            attrs: { 'aria-label': TEXT.albums.unowned },
+            attrs: { role: 'img', 'aria-label': TEXT.albums.unowned },
             dataset: { concept: conceptId },
           },
-          [h('div', { class: 'album-card__unknown', text: '❔', attrs: { 'aria-hidden': 'true' } })],
+          [h('div', { class: 'album-card__unknown', text: '?', attrs: { 'aria-hidden': 'true' } })],
         );
       }
       const progress = state.progress[conceptId]![language]!;
@@ -85,7 +84,7 @@ export function createAlbumsTab(state: GameState): HTMLElement {
         'div',
         {
           class: 'album-card',
-          title: `${meaning} — ${TEXT.list.level(progress.level)}`,
+          title: `${meaning}: ${TEXT.list.level(progress.level)}`,
           dataset: { concept: conceptId },
         },
         [

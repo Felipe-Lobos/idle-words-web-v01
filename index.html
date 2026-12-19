@@ -3,8 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f7f4ee" />
+    <meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151412" media="(prefers-color-scheme: dark)" />
+    <meta
+      name="description"
+      content="Juego idle para aprender vocabulario en 6 idiomas con cartas, repaso espaciado y producción pasiva."
+    />
     <title>Idle Words</title>
+    <script>
+      (() => {
+        try {
+          const saved = localStorage.getItem('idle-words.theme');
+          const dark =
+            saved === 'light' || saved === 'dark'
+              ? saved === 'dark'
+              : matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+            meta.content = dark ? '#151412' : '#f6f1e7';
+          }
+        } catch {
+          document.documentElement.dataset.theme = 'light';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

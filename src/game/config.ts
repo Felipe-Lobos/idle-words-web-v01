@@ -120,10 +120,10 @@ export const CONFIG = {
   },
 
   intervals: {
-    /** Pausa del mensaje de acierto antes de pasar a la siguiente pregunta. */
-    correctPauseMs: 900,
-    /** Pausa del mensaje de fallo antes de pasar a la siguiente pregunta. */
-    wrongPauseMs: 1_600,
+    /** Pausa del mensaje de acierto antes de pasar a la siguiente pregunta (el jugador puede avanzar antes). */
+    correctPauseMs: 1_600,
+    /** Pausa del mensaje de fallo antes de pasar a la siguiente pregunta (el jugador puede avanzar antes). */
+    wrongPauseMs: 2_600,
     /** Frecuencia de refresco de la interfaz. */
     tickMs: 250,
   },

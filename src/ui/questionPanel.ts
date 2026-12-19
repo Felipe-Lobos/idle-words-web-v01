@@ -32,10 +32,10 @@ export interface QuestionPanelDeps {
   onSpeak(conceptId: ConceptId): void;
 }
 
-/** Texto del reloj de cuenta regresiva ("⏱ 00:03"). */
+/** Texto del reloj de cuenta regresiva ("00:03"). */
 export function countdownText(nextAt: number, now: number): string {
   if (!Number.isFinite(nextAt)) {
-    return '—';
+    return '--:--';
   }
   return TEXT.question.countdownLabel(formatDuration(nextAt - now));
 }
@@ -97,7 +97,7 @@ function buildOffer(deps: QuestionPanelDeps, conceptIds: readonly ConceptId[]): 
     const concept = getConcept(conceptId);
     const word = concept.words[language].word;
     const meaning = meaningOf(concept, deps.state.nativeLanguage);
-    const label = `${meaning} — ${word}${concept.isAction ? ` (${TEXT.question.actionMarker})` : ''}`;
+    const label = `${meaning}: ${word}${concept.isAction ? ` (${TEXT.question.actionMarker})` : ''}`;
     return h(
       'button',
       {
@@ -121,7 +121,6 @@ function buildOffer(deps: QuestionPanelDeps, conceptIds: readonly ConceptId[]): 
 
 function buildCountdown(deps: QuestionPanelDeps, nextAt: number): HTMLElement {
   return h('div', { class: 'panel-body panel-body--countdown' }, [
-    h('div', { class: 'countdown__icon', text: '⏱', attrs: { 'aria-hidden': 'true' } }),
     h('h2', { class: 'panel-title', text: TEXT.question.countdownTitle }),
     h('p', { class: 'panel-subtitle', text: TEXT.question.countdownSubtitle }),
     h('div', {
@@ -143,7 +142,7 @@ function buildDiscover(deps: QuestionPanelDeps, conceptId: ConceptId): HTMLEleme
     wordRowChildren.push(
       h('button', {
         class: 'speak-button',
-        text: '🔊',
+        text: TEXT.actions.listen,
         title: TEXT.question.listen(word),
         attrs: { type: 'button', 'aria-label': TEXT.question.listen(word) },
         on: { click: () => deps.onSpeak(conceptId) },
@@ -247,6 +246,7 @@ function buildTypeWord(deps: QuestionPanelDeps, session: QuestionSession): HTMLE
     class: 'type-input',
     attrs: {
       type: 'text',
+      id: 'type-input',
       inputmode: 'text',
       autocomplete: 'off',
       autocapitalize: 'off',
@@ -254,7 +254,6 @@ function buildTypeWord(deps: QuestionPanelDeps, session: QuestionSession): HTMLE
       spellcheck: 'false',
       enterkeyhint: 'done',
       placeholder: TEXT.question.typePlaceholder,
-      'aria-label': TEXT.question.typeLabel(languageLabel),
       'data-autofocus': '',
     },
   });
@@ -327,7 +326,11 @@ function buildTypeWord(deps: QuestionPanelDeps, session: QuestionSession): HTMLE
   });
 
   return h('div', { class: 'panel-body panel-body--type' }, [
-    h('p', { class: 'kicker', text: TEXT.question.typePrompt(languageLabel) }),
+    h('label', {
+      class: 'kicker',
+      text: TEXT.question.typePrompt(languageLabel),
+      attrs: { for: 'type-input' },
+    }),
     renderEmoji(concept.emoji, concept.isAction, 'xl'),
     form,
     message,
@@ -360,6 +363,7 @@ export function createQuestionPanel(deps: QuestionPanelDeps): HTMLElement {
 export interface FeedbackPanelOptions {
   canSpeak?: boolean;
   onSpeak?: () => void;
+  onNext?: () => void;
   /** Idioma nativo para el significado que acompaña a la respuesta. */
   nativeLanguage?: NativeLanguageId;
 }
@@ -407,13 +411,13 @@ export function createFeedbackPanel(
       class: `panel-body panel-body--feedback feedback ${
         result.correct ? 'feedback--correct' : 'feedback--wrong'
       }`,
-      attrs: { role: 'status', 'aria-live': 'polite' },
+      attrs: { role: 'status' },
       dataset: { feedback: '' },
     },
     [
       h('div', {
         class: 'feedback__mark',
-        text: result.correct ? '✅' : '❌',
+        text: result.correct ? '✓' : '✕',
         attrs: { 'aria-hidden': 'true' },
       }),
       h('h2', {
@@ -427,7 +431,7 @@ export function createFeedbackPanel(
           ? [
               h('button', {
                 class: 'speak-button speak-button--inline',
-                text: '🔊',
+                text: TEXT.actions.listen,
                 title: TEXT.feedback.listen(result.correctWord),
                 attrs: {
                   type: 'button',
@@ -439,6 +443,16 @@ export function createFeedbackPanel(
           : []),
       ]),
       ...lines.map((line) => h('p', { class: 'feedback__line', text: line })),
+      ...(options.onNext
+        ? [
+            h('button', {
+              class: 'ghost-button feedback__next',
+              text: TEXT.actions.next,
+              attrs: { type: 'button' },
+              on: { click: () => options.onNext?.() },
+            }),
+          ]
+        : []),
       h('div', { class: 'feedback__timer', attrs: { 'aria-hidden': 'true' } }),
     ],
   );

@@ -102,7 +102,6 @@ function createBuyBlock(
 
 interface UpgradeCardOptions {
   kind: UpgradeKind;
-  icon: string;
   title: string;
   description: string;
   current: string;
@@ -114,8 +113,7 @@ interface UpgradeCardOptions {
 }
 
 function createUpgradeCard(options: UpgradeCardOptions): HTMLElement {
-  const { kind, icon, title, description, current, level, maxLevel, cost, affordable, onBuy } =
-    options;
+  const { kind, title, description, current, level, maxLevel, cost, affordable, onBuy } = options;
   const maxed = cost === null;
   const reason = maxed
     ? TEXT.shop.reasons.maxLevel
@@ -133,17 +131,8 @@ function createUpgradeCard(options: UpgradeCardOptions): HTMLElement {
     ),
   );
   return h('article', { class: 'upgrade-card', dataset: { upgrade: kind } }, [
-    h('div', { class: 'upgrade-card__head' }, [
-      h('span', {
-        class: 'upgrade-card__icon',
-        text: icon,
-        attrs: { 'aria-hidden': 'true' },
-      }),
-      h('div', { class: 'upgrade-card__text' }, [
-        h('h4', { class: 'upgrade-card__title', text: title }),
-        h('p', { class: 'upgrade-card__desc', text: description }),
-      ]),
-    ]),
+    h('h4', { class: 'upgrade-card__title', text: title }),
+    h('p', { class: 'upgrade-card__desc', text: description }),
     h('div', { class: 'upgrade-card__meta' }, [
       h('span', { text: current }),
       h('span', {
@@ -188,7 +177,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
       h('option', { text: TEXT.shop.anyAlbum, attrs: { value: 'any' } }),
       ...ALBUMS.map((album) =>
         h('option', {
-          text: `${album.emoji} ${albumName(album, state.nativeLanguage)}`,
+          text: albumName(album, state.nativeLanguage),
           attrs: { value: album.id },
         }),
       ),
@@ -270,7 +259,6 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
     h('div', { class: 'upgrades' }, [
       createUpgradeCard({
         kind: 'production',
-        icon: TEXT.shop.upgrades.production.icon,
         title: TEXT.shop.upgrades.production.title(perLevelBonusPercent),
         description: TEXT.shop.upgrades.production.description(perLevelBonusPercent),
         current: TEXT.shop.upgrades.production.current(productionLevel * perLevelBonusPercent),
@@ -282,7 +270,6 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
       }),
       createUpgradeCard({
         kind: 'dust',
-        icon: TEXT.shop.upgrades.dust.icon,
         title: TEXT.shop.upgrades.dust.title,
         description: TEXT.shop.upgrades.dust.description(dustDurationMultiplier),
         current: TEXT.shop.upgrades.dust.current(dustDurationMultiplier ** dustLevel),

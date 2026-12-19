@@ -143,7 +143,7 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
         actions.push(
           h('button', {
             class: 'row-button row-button--speak',
-            text: '🔊',
+            text: TEXT.actions.listen,
             title: TEXT.list.listen(word),
             attrs: { type: 'button', 'aria-label': TEXT.list.listen(word) },
             on: { click: () => handlers.onSpeak(conceptId) },
@@ -160,6 +160,9 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
           on: { click: () => handlers.onBuyGolden(conceptId) },
         });
         actions.push(goldenButton);
+        if (!goldenAffordable) {
+          actions.push(h('span', { class: 'row-reason', text: TEXT.list.goldenNotEnough }));
+        }
       } else if (
         progress.level === CONFIG.question.maxLevel &&
         !progress.golden &&
@@ -188,7 +191,7 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
           attrs: {
             type: 'button',
             'aria-pressed': String(isSelected),
-            'aria-label': `${label} — ${meaning}`,
+            'aria-label': `${label}: ${meaning}`,
           },
           on: { click: () => handlers.onToggleExchange(conceptId) },
         });
@@ -211,7 +214,7 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
               class: 'list-row__difficulty',
               text: stars,
               title: TEXT.question.difficultyLabel(difficulty),
-              attrs: { 'aria-label': TEXT.question.difficultyLabel(difficulty) },
+              attrs: { role: 'img', 'aria-label': TEXT.question.difficultyLabel(difficulty) },
             }),
             dueNode,
           ]),

@@ -49,11 +49,13 @@ import type {
 import type { SoundPlayer } from '../platform/audio';
 import { SHOW_TEST_PANEL } from '../platform/features';
 import type { SaveStorage } from '../platform/storage';
+import { applyTheme, saveTheme } from '../platform/theme';
 import type { SpeechPlayer } from '../platform/tts';
 import { albumsSignature, createAlbumsTab } from './albumsTab';
 import { h } from './dom';
 import { formatDecimal, formatSparks } from './format';
 import { TEXT, setUiLocale } from './i18n';
+import { speakerIcon, themeIcon } from './icons';
 import { createListTab, listSignature, type ListTabHandlers, type ListTabInstance } from './listTab';
 import {
   countdownText,
@@ -114,6 +116,7 @@ function renderLanguagePicker(root: HTMLElement, onPick: (locale: NativeLanguage
   root.replaceChildren(
     h('div', { class: 'app' }, [
       h('main', { class: 'language-picker' }, [
+        h('span', { class: 'language-picker__brand', text: TEXT.header.appName }),
         h('h1', { class: 'language-picker__title', text: TEXT.languagePicker.title }),
         h('p', { class: 'language-picker__subtitle', text: TEXT.languagePicker.subtitle }),
         h('div', { class: 'language-picker__options' }, [spanishButton, englishButton]),
@@ -224,15 +227,45 @@ export function createApp(options: AppOptions): void {
     }
   });
 
+  const nativeField = h('label', { class: 'header-field header-field--native' }, [
+    h('span', {
+      class: 'header-field__label',
+      text: TEXT.header.nativeShort,
+      attrs: { 'aria-hidden': 'true' },
+    }),
+    nativeSelect,
+  ]);
+  const learningField = h('label', { class: 'header-field header-field--learning' }, [
+    h('span', {
+      class: 'header-field__label',
+      text: TEXT.header.languageShort,
+      attrs: { 'aria-hidden': 'true' },
+    }),
+    languageSelect,
+  ]);
+
   const soundButton = h('button', {
     class: 'icon-button',
     attrs: { type: 'button' },
     on: { click: toggleSound },
   });
+  const themeButton = h('button', {
+    class: 'icon-button',
+    attrs: { type: 'button' },
+    on: { click: toggleTheme },
+  });
 
   const header = h('header', { class: 'app-header' }, [
-    sparksBox,
-    h('div', { class: 'header-controls' }, [nativeSelect, languageSelect, soundButton]),
+    h('div', { class: 'app-header__left' }, [
+      h('h1', { class: 'app-brand', text: TEXT.header.appName }),
+      sparksBox,
+    ]),
+    h('div', { class: 'header-controls' }, [
+      nativeField,
+      learningField,
+      soundButton,
+      themeButton,
+    ]),
   ]);
 
   const noticeSlot = h('div', { class: 'notice-slot' });
@@ -269,10 +302,11 @@ export function createApp(options: AppOptions): void {
     tabsNav.append(button);
   }
 
-  const tabContent = h('main', {
+  const tabPanel = h('div', {
     class: 'tab-content',
     attrs: { id: 'tab-content', role: 'tabpanel' },
   });
+  const main = h('main', { class: 'app-main' }, [tabPanel]);
 
   const testFooter = SHOW_TEST_PANEL
     ? h('footer', { class: 'test-footer', dataset: { testPanel: '' } })
@@ -306,7 +340,7 @@ export function createApp(options: AppOptions): void {
   });
 
   root.replaceChildren(
-    h('div', { class: 'app' }, [header, noticeSlot, panel, tabsNav, tabContent, testFooter]),
+    h('div', { class: 'app' }, [header, noticeSlot, panel, tabsNav, main, testFooter]),
   );
 
   // --- Cabecera ------------------------------------------------------------
@@ -320,17 +354,36 @@ export function createApp(options: AppOptions): void {
     const soundTitle = state.settings.sound
       ? TEXT.header.soundOnTitle
       : TEXT.header.soundOffTitle;
-    soundButton.textContent = state.settings.sound
-      ? TEXT.header.soundOnIcon
-      : TEXT.header.soundOffIcon;
+    const soundState = String(state.settings.sound);
+    if (soundButton.dataset.sound !== soundState) {
+      soundButton.dataset.sound = soundState;
+      soundButton.replaceChildren(speakerIcon(state.settings.sound));
+    }
     soundButton.title = soundTitle;
     soundButton.setAttribute('aria-label', soundTitle);
     soundButton.setAttribute('aria-pressed', String(state.settings.sound));
+
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    themeButton.title = isDark ? TEXT.header.themeToLight : TEXT.header.themeToDark;
+    themeButton.setAttribute('aria-label', TEXT.header.themeLabel);
+    themeButton.setAttribute('aria-pressed', String(isDark));
+    const themeState = String(isDark);
+    if (themeButton.dataset.theme !== themeState) {
+      themeButton.dataset.theme = themeState;
+      themeButton.replaceChildren(themeIcon(isDark));
+    }
   }
 
   function toggleSound(): void {
     setSound(state, !state.settings.sound);
     persist();
+    updateHeader(now());
+  }
+
+  function toggleTheme(): void {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    saveTheme(next);
     updateHeader(now());
   }
 
@@ -386,6 +439,7 @@ export function createApp(options: AppOptions): void {
       feedbackTimer = null;
     }
     feedback = null;
+    delete panel.dataset.feedback;
   }
 
   function syncHintButtons(): void {
@@ -401,6 +455,7 @@ export function createApp(options: AppOptions): void {
     if (feedback || !session) {
       return;
     }
+    delete panel.dataset.feedback;
     const content = createQuestionPanel({
       state,
       now: t,
@@ -531,30 +586,39 @@ export function createApp(options: AppOptions): void {
     const pauseMs = result.correct
       ? CONFIG.intervals.correctPauseMs
       : CONFIG.intervals.wrongPauseMs;
+    panel.dataset.feedback = result.correct ? 'correct' : 'wrong';
     panel.replaceChildren(
       createFeedbackPanel(result, pauseMs, {
         canSpeak,
         onSpeak: () => speakConcept(result.correctConceptId),
+        onNext: () => finishFeedback(token),
         nativeLanguage: state.nativeLanguage,
       }),
     );
     updateHeader(t);
     syncActiveTab(t, false);
 
-    feedbackTimer = window.setTimeout(() => {
-      feedbackTimer = null;
-      if (token !== feedbackToken) {
-        return;
-      }
-      feedback = null;
-      session = null;
-      const nextNow = now();
-      ensureSession(nextNow);
-      updateHeader(nextNow);
-      syncActiveTab(nextNow, false);
-    }, pauseMs);
+    feedbackTimer = window.setTimeout(() => finishFeedback(token), pauseMs);
 
     return result;
+  }
+
+  /** Cierra el feedback (por botón o por tiempo) y prepara la siguiente pregunta. */
+  function finishFeedback(token: number): void {
+    if (token !== feedbackToken) {
+      return;
+    }
+    feedbackToken += 1;
+    if (feedbackTimer !== null) {
+      window.clearTimeout(feedbackTimer);
+      feedbackTimer = null;
+    }
+    feedback = null;
+    session = null;
+    const nextNow = now();
+    ensureSession(nextNow);
+    updateHeader(nextNow);
+    syncActiveTab(nextNow, false);
   }
 
   function handleEliminate(): Result<{ removed: string[] }> {
@@ -601,7 +665,7 @@ export function createApp(options: AppOptions): void {
     if (force || !listInstance || signature !== listSig) {
       listSig = signature;
       listInstance = createListTab(view, listHandlers);
-      tabContent.replaceChildren(listInstance.element);
+      tabPanel.replaceChildren(listInstance.element);
     }
     listInstance.update(t);
   }
@@ -682,7 +746,7 @@ export function createApp(options: AppOptions): void {
     const signature = shopSignature(view);
     if (force || signature !== shopSig) {
       shopSig = signature;
-      tabContent.replaceChildren(createShopTab(view, shopHandlers));
+      tabPanel.replaceChildren(createShopTab(view, shopHandlers));
     }
   }
 
@@ -835,7 +899,7 @@ export function createApp(options: AppOptions): void {
     const signature = albumsSignature(state);
     if (force || signature !== albumsSig) {
       albumsSig = signature;
-      tabContent.replaceChildren(createAlbumsTab(state));
+      tabPanel.replaceChildren(createAlbumsTab(state));
     }
   }
 
@@ -846,7 +910,7 @@ export function createApp(options: AppOptions): void {
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
     }
-    tabContent.setAttribute('aria-labelledby', `tab-${activeTab}`);
+    tabPanel.setAttribute('aria-labelledby', `tab-${activeTab}`);
   }
 
   function renderTabContent(t: number, force: boolean): void {

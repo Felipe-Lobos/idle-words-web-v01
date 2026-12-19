@@ -25,18 +25,32 @@ export function frameClass(tier: FrameTier, extra = ''): string {
 
 export type EmojiSize = 'sm' | 'md' | 'lg' | 'xl';
 
+const EMOJI_PX: Record<EmojiSize, number> = { sm: 24, md: 32, lg: 48, xl: 64 };
+
 /**
  * Emoji resuelto a través de la capa de arte. Las acciones llevan un ⚡ junto al emoji.
  * Si una imagen no carga (por ejemplo, sin red o sin archivo), se vuelve al emoji de texto.
  */
 export function renderEmoji(emoji: string, isAction: boolean, size: EmojiSize = 'md'): HTMLElement {
   const asset = appEmojiProvider.resolve(emoji, emoji);
+  const px = EMOJI_PX[size];
+  const imgAttrs: Record<string, string> = {
+    src: asset.kind === 'image' ? asset.src : '',
+    alt: asset.kind === 'image' ? asset.alt : '',
+    draggable: 'false',
+    decoding: 'async',
+    width: String(px),
+    height: String(px),
+  };
+  if (size === 'xl') {
+    imgAttrs.fetchpriority = 'high';
+  }
   const glyph: Node =
     asset.kind === 'text'
       ? document.createTextNode(asset.text)
       : h('img', {
           class: 'emoji__image',
-          attrs: { src: asset.src, alt: asset.alt, draggable: 'false', decoding: 'async' },
+          attrs: imgAttrs,
         });
 
   if (glyph instanceof HTMLImageElement) {
@@ -99,24 +113,6 @@ export function renderCardFrame(
     const veil = h('span', { class: 'card-frame__dust', attrs: { 'aria-hidden': 'true' } });
     veil.style.opacity = String(dustVeilOpacity(options.dustFactor ?? 1));
     children.push(veil);
-    children.push(
-      h('span', {
-        class: 'card-frame__badge card-frame__badge--dust',
-        text: '🕸️',
-        title: TEXT.list.status.dusty(Math.round((options.dustFactor ?? 1) * 100)),
-        attrs: { 'aria-hidden': 'true' },
-      }),
-    );
-  }
-  if (options.cracked) {
-    children.push(
-      h('span', {
-        class: 'card-frame__badge card-frame__badge--cracked',
-        text: '⚠️',
-        title: TEXT.list.status.cracked,
-        attrs: { 'aria-hidden': 'true' },
-      }),
-    );
   }
   return h('div', { class: frameClass(frameTier(progress), extra) }, children);
 }
