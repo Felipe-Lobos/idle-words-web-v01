@@ -1,0 +1,42 @@
+# AGENTS.md
+
+Juego web de vocabulario (Vite + TypeScript estricto + Vitest, sin framework de UI). 100 palabras, 12 álbumes, 6 idiomas de aprendizaje (`en, fr, es, it, ja, pt`) e interfaz + significados en español o inglés (`nativeLanguage`). Estado: etapas 0, A, B, C, D, E y ampliación a 100 palabras / 6 idiomas hechas (datos + lógica pura + tests + simulación + interfaz bilingüe completa con selector de idioma nativo, Lista, Álbumes, Tienda, panel de pregunta y panel de pruebas + Fluent Emoji, TTS del navegador, sonido, animaciones y pulido). Pendiente: decisiones de producto de la especificación.
+
+## Comandos
+
+- `npm test` · `npm run test:watch` · `npm run typecheck` · `npm run build` (typecheck + Vite) · `npm run dev`
+- `npm run simulate -- [días] [semilla] [álbum]` — jugador automático (85 % aciertos, límite 5, 10 min/día).
+- No hay linter/formatter configurado; el estilo lo marca TypeScript estricto (`noUnusedLocals`, `verbatimModuleSyntax`).
+
+## Arquitectura (respetar al añadir código)
+
+- `src/game/` es lógica pura: **no** importa DOM, `localStorage`, `window` ni llama a `Date.now()`/`Math.random()` dentro de funciones de reglas. El tiempo entra como `now` y el azar como `Rng` (usar `mulberry32` en tests).
+- `src/data/` es contenido tipado (`concepts.ts`, `albums.ts`, `languages.ts`). `src/game/types.ts` define `AlbumId`, `LanguageId` (6) y `NativeLanguageId` (`es | en`) como uniones: añadir un álbum o idioma requiere tocar también esos tipos. `Concept.meanings` y `Album.names` tienen claves `es`/`en`; `LanguageWord` admite `ttsText` (kana oculto en japonés) y `accept` (variantes ASCII). Usa los helpers `meaningOf`, `albumName`, `languageName` para mostrar contenido según `state.nativeLanguage`.
+- **Todas las cifras ajustables viven en `src/game/config.ts`.** No metas números de reglas en otros módulos; los tests leerán/configurarán desde ahí.
+- Flujo temporal: cada acción mutadora llama a `advanceTo(state, now)` (suma producción pasiva con tope de ausencia y hace rollover de `newToday` por fecha local). `getQuestion` es de solo lectura.
+- Una pregunta se genera una vez con `startQuestion`/`getQuestion` y se guarda en `QuestionSession` (opciones estables, `eliminated`, `firstLetterUsed`, `retryUsed`). No regenerar opciones en cada render.
+- `src/game/save.ts` valida toda la forma de `GameState`. Si cambias el estado, sube `CONFIG.saveVersion` y añade migración en `loadState` (hoy versión distinta = reinicio).
+- La UI vive en `src/platform/` (reloj real, storage, `emojiProvider.ts` + `fluentEmojiAssets.ts` con imágenes en `public/emoji/`, `tts.ts` con Web Speech API, `audio.ts` con Web Audio, `features.ts` con `SHOW_TEST_PANEL`) y `src/ui/` (textos ES/EN en un único `i18n.ts`; `app.ts` orquesta y `listTab.ts`, `albumsTab.ts`, `shopTab.ts`, `questionPanel.ts`, `testPanel.ts` renderizan). No mezclar esas dependencias en `src/game/`.
+- `src/ui/i18n.ts` exporta `TEXT` (reasignado por `setUiLocale(state.nativeLanguage)`, que también fija el formato de números en `format.ts`). No captures `TEXT` en constantes de nivel de módulo; léelo dentro de las funciones de render. `app.ts` llama a `setUiLocale` antes de construir nada y pasa `state.nativeLanguage` a los helpers de datos.
+- Primer arranque sin guardado: `app.ts` muestra el selector de idioma nativo (Español/English) y no persiste nada hasta elegir; al elegir crea la partida con `createInitialState(now, locale)` y recarga. La cabecera tiene selector nativo (guardar + recargar) y selector de aprendizaje con los 5 idiomas distintos del nativo. `setActiveLanguage`/`setNativeLanguage` y `loadState` rechazan `activeLanguage === nativeLanguage`.
+- Los emojis siempre se pintan con `renderEmoji`/`renderCardFrame` (`src/ui/card.ts`) para pasar por `EmojiProvider`; no incrustar emojis de concepto directamente en la UI. Añadir un concepto nuevo con emoji nuevo requiere su imagen en `public/emoji/` y su entrada en `fluentEmojiAssets.ts` (el test de `emojiProvider.test.ts` lo comprueba; `VITE_SYSTEM_EMOJI=1` usa el proveedor del sistema).
+- La pronunciación es bajo petición (botón 🔊 en descubrir, Lista y feedback; nunca durante un ejercicio para no revelar la respuesta), llama a `speakConcept` con `ttsText ?? word` y `speechLang` de `getLanguage(activeLanguage)`. El botón de sonido de la cabecera solo controla los efectos de Web Audio.
+- Las pestañas se reconstruyen por firma (`listSignature`, `albumsSignature`, `shopSignature`, `testPanelSignature`) solo cuando cambia su estructura; el tick solo actualiza valores dinámicos. Cualquier acción que gaste/gane chispas debe refrescar también la pestaña activa y el panel de pruebas.
+
+## Reglas con matices (no obvias)
+
+- 100 conceptos en 12 álbumes (`manana, casa, mesa, cocina, viaje, aire, ocio, bano, playa, escuela, compras, cuerpo`) con solapamientos; “Tiempo libre” tiene 5 palabras. Una palabra existe una sola vez en `owned`/`progress` aunque pertenezca a varios álbumes. Los tests de `content.test.ts` comprueban 100 conceptos, 12 álbumes, emojis y significados únicos, 100 palabras únicas por idioma, artículos en lenguas romances, `ttsText` en japonés y solapamientos reales.
+- Progreso por concepto × 6 idiomas; `owned`, chispas, mejoras, límite diario y oferta pendiente son compartidos. La producción pasiva suma los 6 idiomas. El idioma nativo es solo de interfaz/significados y queda excluido del selector de aprendizaje.
+- Nivel 5: alcanzarlo desde el 4 programa 1 min y deja `streakLevel5 = 0`; cada acierto estando ya en nivel 5 incrementa la racha y espera 3 / 7 / 15 min (luego 15). Dorada = 2 aciertos consecutivos **en nivel 5**; cualquier fallo reinicia la racha. Fallar una dorada quita dorada y agrieta sin bajar nivel.
+- Fallo en nivel ≥ 2: primer fallo agrieta sin bajar nivel; si ya estaba agrietada, baja 1 nivel y queda “Bien”. Nivel 1 solo retrasa 20 s.
+- Escritura: `normalizeAnswer(text, language)` quita el artículo inicial del idioma activo (`ARTICLES` en `review.ts`), tildes, mayúsculas, espacios extra, convierte `œ→oe` y pliega macrones japoneses; en japonés compara contra `acceptedForms` (palabra + `accept`). Reintento único con Levenshtein ≤ 1 contra la distancia mínima a las formas aceptadas si la palabra normalizada tiene ≥ 4 letras. `useFirstLetter` quita el artículo del idioma activo.
+- Compras: `canBuyChoice` exige 3 candidatos sin tener aunque solo se entregue 1; `newToday + cartasEntregadas ≤ dailyLimit` (un sobre de 3 no cabe si `newToday > limit − 3`); bloqueo si `pendingReviews > 10` en el idioma activo. `pickOffer` incrementa `newToday`.
+- Cambio 2x1: elegibilidad por nivel 0/1 en el idioma activo; borra el progreso de los 6 idiomas; no cuenta para el límite ni lo bloquea el atraso.
+- Ausencia: si el hueco > 60 s, la producción de ese hueco se limita al precio base; el cálculo usa la tasa al inicio del hueco (`lastUpdate`).
+- `advanceDebugDay` (“Pasar un día”) solo suma 24 h a `state.debug.timeOffsetMs`; la UI debe usar `gameNow(state, wallNow)` como `now`.
+
+## Tests
+
+- Co-localizados en `src/**/*.test.ts`; helpers de reloj/cartas en `src/game/testHelpers.ts` (`T0`, `makeState`, `own`, `setCard`). `src/platform/emojiProvider.test.ts` verifica que todos los conceptos tienen imagen Fluent existente.
+- Usar `FakeClock`/timestamps explícitos y `mulberry32` para opciones y compras; evitar `Math.random` en tests.
+- La simulación (`scripts/simulate.ts`) usa el mismo motor; referencia tras la ampliación: día 1 ≈ 8 cartas, día 8 ≈ 43 cartas y ≈1,5 ✨/s, respuestas > producción pasiva. `saveVersion` es 2: un guardado v1 se rechaza con `version-mismatch` y reinicia la partida.

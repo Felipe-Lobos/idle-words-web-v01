@@ -1,0 +1,299 @@
+import { ALBUMS, ALBUM_BY_ID, albumName, isAlbumId } from '../data/albums';
+import { CONFIG } from '../game/config';
+import { basePrice, packPrice, upgradeCost } from '../game/economy';
+import { canBuyChoice, canBuyPack, unownedInScope } from '../game/shop';
+import type { FailureReason, GameState, ShopAlbumId, UpgradeKind } from '../game/types';
+import { h } from './dom';
+import { TEXT } from './i18n';
+
+export interface ShopTabView {
+  state: GameState;
+  now: number;
+  message: string | null;
+}
+
+export interface ShopTabHandlers {
+  onSelectAlbum(album: ShopAlbumId): void;
+  onBuyChoice(): void;
+  onBuyPack(): void;
+  onBuyUpgrade(kind: UpgradeKind): void;
+}
+
+/** Traduce el motivo por el que falla o se bloquea una compra. */
+export function shopReasonText(reason: FailureReason): string {
+  switch (reason) {
+    case 'pending-offer':
+      return TEXT.shop.reasons.pendingOffer;
+    case 'daily-limit':
+      return TEXT.shop.reasons.dailyLimit;
+    case 'backlog':
+      return TEXT.shop.reasons.backlog(CONFIG.shop.blockBacklogOver);
+    case 'not-enough-sparks':
+      return TEXT.shop.reasons.notEnoughSparks;
+    case 'not-enough-cards':
+      return TEXT.shop.reasons.notEnoughCards;
+    case 'max-level':
+      return TEXT.shop.reasons.maxLevel;
+    default:
+      return TEXT.shop.reasons.generic;
+  }
+}
+
+/** Firma estructural de la Tienda: cambia si cambia cualquier texto o estado de botón. */
+export function shopSignature(view: ShopTabView): string {
+  const { state, now } = view;
+  const choicePrice = basePrice(state);
+  const packCost = packPrice(state);
+  const choiceCheck = canBuyChoice(state, now, choicePrice);
+  const packCheck = canBuyPack(state, now, packCost);
+  const upgradeState = (['production', 'dust'] as const).map((kind) => {
+    const level = state.upgrades[kind];
+    const cost = upgradeCost(kind, level);
+    return [kind, level, cost, cost !== null && state.sparks >= cost];
+  });
+  return JSON.stringify([
+    state.activeLanguage,
+    state.nativeLanguage,
+    state.shopAlbum,
+    state.owned.length,
+    unownedInScope(state).length,
+    state.newToday,
+    state.dailyLimit,
+    state.pendingOffer !== null,
+    choicePrice,
+    packCost,
+    state.sparks >= choicePrice,
+    state.sparks >= packCost,
+    choiceCheck,
+    packCheck,
+    upgradeState,
+    view.message,
+  ]);
+}
+
+function createBuyBlock(
+  label: string,
+  price: number,
+  help: string,
+  blockedReason: string | null,
+  onClick: () => void,
+): HTMLElement {
+  const disabled = blockedReason !== null;
+  const button = h(
+    'button',
+    {
+      class: 'shop-buy__button',
+      disabled,
+      title: blockedReason ?? help,
+      attrs: { type: 'button' },
+      on: { click: onClick },
+    },
+    [
+      h('span', { class: 'shop-buy__label', text: label }),
+      h('span', { class: 'shop-buy__price', text: TEXT.shop.price(price) }),
+    ],
+  );
+  return h('div', { class: 'shop-buy' }, [
+    button,
+    h('p', { class: 'shop-buy__help', text: help }),
+    ...(blockedReason ? [h('p', { class: 'shop-buy__reason', text: blockedReason })] : []),
+  ]);
+}
+
+interface UpgradeCardOptions {
+  kind: UpgradeKind;
+  icon: string;
+  title: string;
+  description: string;
+  current: string;
+  level: number;
+  maxLevel: number;
+  cost: number | null;
+  affordable: boolean;
+  onBuy: () => void;
+}
+
+function createUpgradeCard(options: UpgradeCardOptions): HTMLElement {
+  const { kind, icon, title, description, current, level, maxLevel, cost, affordable, onBuy } =
+    options;
+  const maxed = cost === null;
+  const reason = maxed
+    ? TEXT.shop.reasons.maxLevel
+    : !affordable
+      ? TEXT.shop.reasons.notEnoughSparks
+      : null;
+  const buttonText = cost === null ? TEXT.shop.upgrades.maxLevel : TEXT.shop.upgrades.buy(cost);
+  const pips = h(
+    'div',
+    { class: 'upgrade-pips', attrs: { 'aria-hidden': 'true' } },
+    Array.from({ length: maxLevel }, (_, index) =>
+      h('span', {
+        class: `upgrade-pip${index < level ? ' is-filled' : ''}`,
+      }),
+    ),
+  );
+  return h('article', { class: 'upgrade-card', dataset: { upgrade: kind } }, [
+    h('div', { class: 'upgrade-card__head' }, [
+      h('span', {
+        class: 'upgrade-card__icon',
+        text: icon,
+        attrs: { 'aria-hidden': 'true' },
+      }),
+      h('div', { class: 'upgrade-card__text' }, [
+        h('h4', { class: 'upgrade-card__title', text: title }),
+        h('p', { class: 'upgrade-card__desc', text: description }),
+      ]),
+    ]),
+    h('div', { class: 'upgrade-card__meta' }, [
+      h('span', { text: current }),
+      h('span', {
+        class: 'upgrade-card__level',
+        text: TEXT.shop.upgrades[kind].level(level, maxLevel),
+      }),
+    ]),
+    pips,
+    h('button', {
+      class: 'upgrade-card__buy',
+      text: buttonText,
+      disabled: reason !== null,
+      title: reason ?? description,
+      attrs: { type: 'button' },
+      on: { click: onBuy },
+    }),
+    ...(reason ? [h('p', { class: 'shop-buy__reason', text: reason })] : []),
+  ]);
+}
+
+/** Pestaña Tienda: compra de cartas nuevas (elegir 1 de 3 o sobre) y mejoras. */
+export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTMLElement {
+  const { state, now } = view;
+  const choicePrice = basePrice(state);
+  const packCost = packPrice(state);
+  const choiceCheck = canBuyChoice(state, now, choicePrice);
+  const packCheck = canBuyPack(state, now, packCost);
+
+  const scopeRemaining = unownedInScope(state).length;
+  const scopeText =
+    state.shopAlbum === 'any'
+      ? TEXT.shop.scopeAny
+      : TEXT.shop.scopeAlbum(albumName(ALBUM_BY_ID[state.shopAlbum], state.nativeLanguage));
+
+  const albumSelect = h(
+    'select',
+    {
+      class: 'select-input',
+      attrs: { id: 'shop-album', 'aria-label': TEXT.shop.albumLabel },
+    },
+    [
+      h('option', { text: TEXT.shop.anyAlbum, attrs: { value: 'any' } }),
+      ...ALBUMS.map((album) =>
+        h('option', {
+          text: `${album.emoji} ${albumName(album, state.nativeLanguage)}`,
+          attrs: { value: album.id },
+        }),
+      ),
+    ],
+  );
+  albumSelect.value = state.shopAlbum;
+  albumSelect.addEventListener('change', () => {
+    const value = albumSelect.value;
+    if (value === 'any') {
+      handlers.onSelectAlbum('any');
+    } else if (isAlbumId(value)) {
+      handlers.onSelectAlbum(value);
+    }
+  });
+
+  const scopeRow = h('div', { class: 'shop-scope' }, [
+    h('label', {
+      class: 'field-label',
+      text: TEXT.shop.albumLabel,
+      attrs: { for: 'shop-album' },
+    }),
+    albumSelect,
+  ]);
+
+  const info = h('p', {
+    class: 'shop-info',
+    text: TEXT.shop.info(state.newToday, state.dailyLimit, scopeRemaining, scopeText),
+  });
+
+  const children: HTMLElement[] = [
+    h('div', { class: 'tab-heading' }, [h('h2', { class: 'tab-title', text: TEXT.shop.title })]),
+    scopeRow,
+    info,
+  ];
+
+  if (state.pendingOffer) {
+    children.push(
+      h('p', { class: 'shop-note', text: TEXT.shop.offerPending, attrs: { role: 'status' } }),
+    );
+  }
+  if (view.message) {
+    children.push(
+      h('p', {
+        class: 'list-message shop-message',
+        text: view.message,
+        attrs: { role: 'status' },
+      }),
+    );
+  }
+
+  children.push(
+    h('div', { class: 'shop-buys' }, [
+      createBuyBlock(
+        TEXT.shop.choiceButton,
+        choicePrice,
+        TEXT.shop.choiceHelp,
+        choiceCheck.ok ? null : shopReasonText(choiceCheck.reason),
+        handlers.onBuyChoice,
+      ),
+      createBuyBlock(
+        TEXT.shop.packButton,
+        packCost,
+        TEXT.shop.packHelp,
+        packCheck.ok ? null : shopReasonText(packCheck.reason),
+        handlers.onBuyPack,
+      ),
+    ]),
+  );
+
+  const perLevelBonusPercent = Math.round(CONFIG.production.upgradeBonusPerLevel * 100);
+  const dustDurationMultiplier = CONFIG.dust.upgradeDurationMultiplier;
+  const productionLevel = state.upgrades.production;
+  const dustLevel = state.upgrades.dust;
+  const productionCost = upgradeCost('production', productionLevel);
+  const dustCost = upgradeCost('dust', dustLevel);
+
+  children.push(
+    h('h3', { class: 'shop-section-title', text: TEXT.shop.upgradesTitle }),
+    h('div', { class: 'upgrades' }, [
+      createUpgradeCard({
+        kind: 'production',
+        icon: TEXT.shop.upgrades.production.icon,
+        title: TEXT.shop.upgrades.production.title(perLevelBonusPercent),
+        description: TEXT.shop.upgrades.production.description(perLevelBonusPercent),
+        current: TEXT.shop.upgrades.production.current(productionLevel * perLevelBonusPercent),
+        level: productionLevel,
+        maxLevel: CONFIG.upgrades.production.costs.length,
+        cost: productionCost,
+        affordable: productionCost !== null && state.sparks >= productionCost,
+        onBuy: () => handlers.onBuyUpgrade('production'),
+      }),
+      createUpgradeCard({
+        kind: 'dust',
+        icon: TEXT.shop.upgrades.dust.icon,
+        title: TEXT.shop.upgrades.dust.title,
+        description: TEXT.shop.upgrades.dust.description(dustDurationMultiplier),
+        current: TEXT.shop.upgrades.dust.current(dustDurationMultiplier ** dustLevel),
+        level: dustLevel,
+        maxLevel: CONFIG.upgrades.dust.costs.length,
+        cost: dustCost,
+        affordable: dustCost !== null && state.sparks >= dustCost,
+        onBuy: () => handlers.onBuyUpgrade('dust'),
+      }),
+    ]),
+  );
+
+  return h('section', { class: 'tab-panel shop-tab', attrs: { 'aria-label': TEXT.shop.title } }, children);
+}

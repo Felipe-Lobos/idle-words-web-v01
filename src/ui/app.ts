@@ -1,0 +1,939 @@
+import { getConcept, meaningOf } from '../data/concepts';
+import {
+  LEARNING_LANGUAGES,
+  NATIVE_LANGUAGE_IDS,
+  getLanguage,
+  isLanguageId,
+  isNativeLanguageId,
+  languageName,
+} from '../data/languages';
+import { buyGolden, exchangeCards, pickOffer } from '../game/cards';
+import type { Clock } from '../game/clock';
+import { CONFIG } from '../game/config';
+import { productionPerSecond } from '../game/economy';
+import {
+  acknowledgeDiscover,
+  startQuestion,
+  startWithAlbum,
+  submitAnswer,
+  useEliminateOptions,
+  useFirstLetter,
+} from '../game/review';
+import { loadState, serializeState } from '../game/save';
+import { buyChoiceOffer, buyPack, buyUpgrade } from '../game/shop';
+import {
+  advanceDebugDay,
+  advanceTo,
+  createInitialState,
+  gameNow,
+  resetState,
+  setActiveLanguage,
+  setDailyLimit,
+  setNativeLanguage,
+  setShopAlbum,
+  setSound,
+} from '../game/state';
+import type {
+  AlbumId,
+  AnswerResult,
+  ConceptId,
+  DailyLimit,
+  GameState,
+  LanguageId,
+  NativeLanguageId,
+  QuestionSession,
+  Result,
+  ShopAlbumId,
+  UpgradeKind,
+} from '../game/types';
+import type { SoundPlayer } from '../platform/audio';
+import { SHOW_TEST_PANEL } from '../platform/features';
+import type { SaveStorage } from '../platform/storage';
+import type { SpeechPlayer } from '../platform/tts';
+import { albumsSignature, createAlbumsTab } from './albumsTab';
+import { h } from './dom';
+import { formatDecimal, formatSparks } from './format';
+import { TEXT, setUiLocale } from './i18n';
+import { createListTab, listSignature, type ListTabHandlers, type ListTabInstance } from './listTab';
+import {
+  countdownText,
+  createFeedbackPanel,
+  createQuestionPanel,
+  type AnsweredResult,
+} from './questionPanel';
+import {
+  createShopTab,
+  shopReasonText,
+  shopSignature,
+  type ShopTabHandlers,
+} from './shopTab';
+import {
+  createTestPanel,
+  testPanelSignature,
+  type ResetStep,
+  type TestPanelHandlers,
+  type TestPanelView,
+} from './testPanel';
+
+export interface AppOptions {
+  root: HTMLElement;
+  storage: SaveStorage;
+  clock: Clock;
+  sound: SoundPlayer;
+  speech: SpeechPlayer;
+}
+
+type TabId = 'list' | 'albums' | 'shop';
+
+const TAB_IDS: readonly TabId[] = ['list', 'albums', 'shop'];
+
+function tabLabel(id: TabId): string {
+  if (id === 'list') {
+    return TEXT.tabs.list;
+  }
+  if (id === 'albums') {
+    return TEXT.tabs.albums;
+  }
+  return TEXT.tabs.shop;
+}
+
+/** Pantalla previa al primer arranque: elige el idioma nativo (interfaz y significados). */
+function renderLanguagePicker(root: HTMLElement, onPick: (locale: NativeLanguageId) => void): void {
+  const spanishButton = h('button', {
+    class: 'primary-button language-picker__option',
+    text: TEXT.languagePicker.spanish,
+    attrs: { type: 'button', lang: 'es' },
+    on: { click: () => onPick('es') },
+  });
+  const englishButton = h('button', {
+    class: 'primary-button language-picker__option',
+    text: TEXT.languagePicker.english,
+    attrs: { type: 'button', lang: 'en' },
+    on: { click: () => onPick('en') },
+  });
+  root.replaceChildren(
+    h('div', { class: 'app' }, [
+      h('main', { class: 'language-picker' }, [
+        h('h1', { class: 'language-picker__title', text: TEXT.languagePicker.title }),
+        h('p', { class: 'language-picker__subtitle', text: TEXT.languagePicker.subtitle }),
+        h('div', { class: 'language-picker__options' }, [spanishButton, englishButton]),
+      ]),
+    ]),
+  );
+  spanishButton.focus();
+}
+
+/**
+ * Controlador de la interfaz: conecta el estado puro con el DOM, el guardado local,
+ * el reloj real y los sonidos. El panel de pregunta no se desmonta al cambiar de pestaña.
+ */
+export function createApp(options: AppOptions): void {
+  const { root, storage, clock, sound, speech } = options;
+  const canSpeak = speech.isSupported();
+
+  // --- Carga inicial -------------------------------------------------------
+  const wallNow = clock.now();
+  const loaded = loadState(storage.read(), wallNow);
+
+  // Primer arranque: elegir idioma nativo antes de crear la partida.
+  if (loaded.status === 'empty') {
+    renderLanguagePicker(root, (locale) => {
+      const fresh = createInitialState(wallNow, locale);
+      storage.write(serializeState(fresh));
+      window.location.reload();
+    });
+    return;
+  }
+
+  const state: GameState = loaded.state;
+  setUiLocale(state.nativeLanguage);
+  document.documentElement.lang = state.nativeLanguage;
+  advanceTo(state, gameNow(state, wallNow));
+
+  // --- Estado de la interfaz ----------------------------------------------
+  let activeTab: TabId = 'list';
+  let session: QuestionSession | null = null;
+  let feedback: AnsweredResult | null = null;
+  let feedbackToken = 0;
+  let feedbackTimer: number | null = null;
+  let selected: ConceptId[] = [];
+  let exchangeMessage: string | null = null;
+  let shopMessage: string | null = null;
+  let testMessage: string | null = null;
+  let resetStep: ResetStep = 0;
+  let listInstance: ListTabInstance | null = null;
+  let listSig = '';
+  let albumsSig = '';
+  let shopSig = '';
+  let testPanelSig = '';
+  let lastPersistedAt = Date.now();
+
+  const now = (): number => gameNow(state, clock.now());
+
+  function persist(): void {
+    storage.write(serializeState(state));
+    lastPersistedAt = Date.now();
+  }
+
+  // --- Esqueleto del DOM ---------------------------------------------------
+  const sparksValue = h('strong', { class: 'sparks__value' });
+  const rateValue = h('span', { class: 'sparks__rate' });
+  const sparksBox = h('div', { class: 'sparks', title: TEXT.header.sparksLabel }, [
+    h('span', { class: 'sparks__icon', text: '✨', attrs: { 'aria-hidden': 'true' } }),
+    sparksValue,
+    rateValue,
+  ]);
+  sparksBox.addEventListener('animationend', () => sparksBox.classList.remove('is-bumping'));
+
+  const nativeSelect = h(
+    'select',
+    {
+      class: 'language-select language-select--native',
+      title: TEXT.header.nativeLabel,
+      attrs: { 'aria-label': TEXT.header.nativeLabel },
+    },
+    NATIVE_LANGUAGE_IDS.map((id) =>
+      h('option', { text: id.toUpperCase(), attrs: { value: id, lang: id } }),
+    ),
+  );
+  nativeSelect.value = state.nativeLanguage;
+  nativeSelect.addEventListener('change', () => {
+    const value = nativeSelect.value;
+    if (isNativeLanguageId(value)) {
+      changeNativeLanguage(value);
+    }
+  });
+
+  const learningLanguages = LEARNING_LANGUAGES.filter(
+    (language) => language.id !== state.nativeLanguage,
+  );
+  const languageSelect = h(
+    'select',
+    { class: 'language-select', attrs: { 'aria-label': TEXT.header.languageLabel } },
+    learningLanguages.map((language) =>
+      h('option', {
+        text: languageName(language, state.nativeLanguage),
+        attrs: { value: language.id },
+      }),
+    ),
+  );
+  languageSelect.addEventListener('change', () => {
+    const value = languageSelect.value;
+    if (isLanguageId(value)) {
+      changeLanguage(value);
+    }
+  });
+
+  const soundButton = h('button', {
+    class: 'icon-button',
+    attrs: { type: 'button' },
+    on: { click: toggleSound },
+  });
+
+  const header = h('header', { class: 'app-header' }, [
+    sparksBox,
+    h('div', { class: 'header-controls' }, [nativeSelect, languageSelect, soundButton]),
+  ]);
+
+  const noticeSlot = h('div', { class: 'notice-slot' });
+  const loadNotice = createLoadNotice(loaded.status);
+  if (loadNotice) {
+    noticeSlot.append(loadNotice);
+  }
+
+  const panel = h('section', {
+    class: 'question-panel',
+    dataset: { panel: '' },
+    attrs: { 'aria-label': TEXT.question.panelLabel },
+  });
+
+  const tabButtons = new Map<TabId, HTMLButtonElement>();
+  const tabsNav = h('nav', {
+    class: 'tabs',
+    attrs: { role: 'tablist', 'aria-label': TEXT.tabs.ariaLabel },
+  });
+  for (const tabId of TAB_IDS) {
+    const button = h('button', {
+      class: 'tab-button',
+      text: tabLabel(tabId),
+      attrs: {
+        type: 'button',
+        role: 'tab',
+        id: `tab-${tabId}`,
+        'aria-controls': 'tab-content',
+        'aria-selected': 'false',
+      },
+      on: { click: () => switchTab(tabId) },
+    });
+    tabButtons.set(tabId, button);
+    tabsNav.append(button);
+  }
+
+  const tabContent = h('main', {
+    class: 'tab-content',
+    attrs: { id: 'tab-content', role: 'tabpanel' },
+  });
+
+  const testFooter = SHOW_TEST_PANEL
+    ? h('footer', { class: 'test-footer', dataset: { testPanel: '' } })
+    : null;
+
+  tabsNav.addEventListener('keydown', (event) => {
+    if (
+      event.key !== 'ArrowRight' &&
+      event.key !== 'ArrowLeft' &&
+      event.key !== 'Home' &&
+      event.key !== 'End'
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const order = TAB_IDS;
+    const currentIndex = order.indexOf(activeTab);
+    let nextIndex = currentIndex;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % order.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + order.length) % order.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else {
+      nextIndex = order.length - 1;
+    }
+    const nextTab = order[nextIndex]!;
+    switchTab(nextTab);
+    tabButtons.get(nextTab)?.focus();
+  });
+
+  root.replaceChildren(
+    h('div', { class: 'app' }, [header, noticeSlot, panel, tabsNav, tabContent, testFooter]),
+  );
+
+  // --- Cabecera ------------------------------------------------------------
+  function updateHeader(t: number): void {
+    sparksValue.textContent = formatSparks(state.sparks);
+    rateValue.textContent = TEXT.header.rate(formatDecimal(productionPerSecond(state, t), 2));
+    rateValue.title = TEXT.header.rateLabel;
+    if (languageSelect.value !== state.activeLanguage) {
+      languageSelect.value = state.activeLanguage;
+    }
+    const soundTitle = state.settings.sound
+      ? TEXT.header.soundOnTitle
+      : TEXT.header.soundOffTitle;
+    soundButton.textContent = state.settings.sound
+      ? TEXT.header.soundOnIcon
+      : TEXT.header.soundOffIcon;
+    soundButton.title = soundTitle;
+    soundButton.setAttribute('aria-label', soundTitle);
+    soundButton.setAttribute('aria-pressed', String(state.settings.sound));
+  }
+
+  function toggleSound(): void {
+    setSound(state, !state.settings.sound);
+    persist();
+    updateHeader(now());
+  }
+
+  function playReward(): void {
+    if (state.settings.sound) {
+      sound.playReward();
+    }
+  }
+
+  function pulseSparks(): void {
+    sparksBox.classList.remove('is-bumping');
+    void sparksBox.offsetWidth;
+    sparksBox.classList.add('is-bumping');
+  }
+
+  function speakConcept(conceptId: ConceptId): void {
+    const word = getConcept(conceptId).words[state.activeLanguage];
+    // En japonés se pronuncia el kana oculto (ttsText); el resto usa la palabra mostrada.
+    speech.speak(word.ttsText ?? word.word, getLanguage(state.activeLanguage).speechLang);
+  }
+
+  /** Cambia el idioma nativo (interfaz y significados). Se guarda y se recarga la página. */
+  function changeNativeLanguage(native: NativeLanguageId): void {
+    if (native === state.nativeLanguage) {
+      return;
+    }
+    advanceTo(state, now());
+    setNativeLanguage(state, native);
+    persist();
+    window.location.reload();
+  }
+
+  function changeLanguage(language: LanguageId): void {
+    setActiveLanguage(state, language);
+    selected = [];
+    exchangeMessage = null;
+    shopMessage = null;
+    invalidateFeedback();
+    session = null;
+    persist();
+    const t = now();
+    updateHeader(t);
+    ensureSession(t);
+    syncActiveTab(t, true);
+    syncTestPanel();
+  }
+
+  // --- Panel de pregunta ---------------------------------------------------
+  function invalidateFeedback(): void {
+    feedbackToken += 1;
+    if (feedbackTimer !== null) {
+      window.clearTimeout(feedbackTimer);
+      feedbackTimer = null;
+    }
+    feedback = null;
+  }
+
+  function syncHintButtons(): void {
+    const buttons = panel.querySelectorAll<HTMLButtonElement>('button[data-hint-cost]');
+    for (const button of buttons) {
+      const used = button.dataset.hintUsed === 'true';
+      const cost = Number(button.dataset.hintCost);
+      button.disabled = used || state.sparks < cost;
+    }
+  }
+
+  function renderCurrentQuestion(t: number): void {
+    if (feedback || !session) {
+      return;
+    }
+    const content = createQuestionPanel({
+      state,
+      now: t,
+      session,
+      canSpeak,
+      onChooseAlbum: handleChooseAlbum,
+      onUnderstood: handleUnderstood,
+      onPickOffer: handlePickOffer,
+      onAnswer: handleAnswer,
+      onEliminate: handleEliminate,
+      onFirstLetter: handleFirstLetter,
+      onSpeak: speakConcept,
+    });
+    panel.replaceChildren(content);
+    syncHintButtons();
+    panel.querySelector<HTMLInputElement>('[data-autofocus]')?.focus({ preventScroll: true });
+  }
+
+  /** Crea una sesión si no hay o si la cuenta regresiva ya venció; renderiza si cambió. */
+  function ensureSession(t: number): void {
+    if (feedback) {
+      return;
+    }
+    let needsRender = false;
+    if (!session) {
+      session = startQuestion(state, t);
+      needsRender = true;
+    } else {
+      const question = session.question;
+      if (
+        question.kind === 'countdown' &&
+        (!Number.isFinite(question.nextAt) || t >= question.nextAt)
+      ) {
+        session = startQuestion(state, t);
+        needsRender = true;
+      } else if (question.kind === 'onboarding' && state.owned.length > 0) {
+        session = startQuestion(state, t);
+        needsRender = true;
+      } else if (question.kind === 'offer' && !state.pendingOffer) {
+        session = startQuestion(state, t);
+        needsRender = true;
+      }
+    }
+    if (needsRender) {
+      renderCurrentQuestion(t);
+    }
+  }
+
+  function updateQuestionDynamic(t: number): void {
+    const countdown = panel.querySelector<HTMLElement>('[data-countdown]');
+    if (countdown) {
+      countdown.textContent = countdownText(Number(countdown.dataset.nextAt), t);
+    }
+    syncHintButtons();
+  }
+
+  function continueAfterAction(t: number): void {
+    session = null;
+    ensureSession(t);
+    updateHeader(t);
+    syncActiveTab(t, false);
+    syncTestPanel();
+  }
+
+  function handleChooseAlbum(albumId: AlbumId): void {
+    const t = now();
+    try {
+      startWithAlbum(state, albumId, t);
+    } catch {
+      // Solo se puede elegir álbum inicial cuando aún no hay cartas.
+      return;
+    }
+    shopMessage = null;
+    persist();
+    continueAfterAction(t);
+  }
+
+  function handleUnderstood(): void {
+    if (!session) {
+      return;
+    }
+    const t = now();
+    acknowledgeDiscover(state, session, t);
+    persist();
+    continueAfterAction(t);
+  }
+
+  function handlePickOffer(conceptId: ConceptId): void {
+    const t = now();
+    const result = pickOffer(state, conceptId, t);
+    if (!result.ok) {
+      return;
+    }
+    exchangeMessage = null;
+    shopMessage = null;
+    persist();
+    continueAfterAction(t);
+  }
+
+  function handleAnswer(response: string): AnswerResult {
+    if (!session || feedback) {
+      throw new Error('No hay pregunta activa');
+    }
+    const t = now();
+    const result = submitAnswer(state, session, response, t);
+    if (result.status === 'retry') {
+      return result;
+    }
+
+    persist();
+    if (state.settings.sound) {
+      if (result.correct) {
+        sound.playCorrect();
+      } else {
+        sound.playWrong();
+      }
+    }
+    if (result.correct) {
+      pulseSparks();
+    }
+
+    feedbackToken += 1;
+    const token = feedbackToken;
+    if (feedbackTimer !== null) {
+      window.clearTimeout(feedbackTimer);
+    }
+    feedback = result;
+    const pauseMs = result.correct
+      ? CONFIG.intervals.correctPauseMs
+      : CONFIG.intervals.wrongPauseMs;
+    panel.replaceChildren(
+      createFeedbackPanel(result, pauseMs, {
+        canSpeak,
+        onSpeak: () => speakConcept(result.correctConceptId),
+        nativeLanguage: state.nativeLanguage,
+      }),
+    );
+    updateHeader(t);
+    syncActiveTab(t, false);
+
+    feedbackTimer = window.setTimeout(() => {
+      feedbackTimer = null;
+      if (token !== feedbackToken) {
+        return;
+      }
+      feedback = null;
+      session = null;
+      const nextNow = now();
+      ensureSession(nextNow);
+      updateHeader(nextNow);
+      syncActiveTab(nextNow, false);
+    }, pauseMs);
+
+    return result;
+  }
+
+  function handleEliminate(): Result<{ removed: string[] }> {
+    if (!session) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const t = now();
+    const result = useEliminateOptions(state, session, t);
+    if (result.ok) {
+      persist();
+      updateHeader(t);
+      renderCurrentQuestion(t);
+      syncActiveTab(t, false);
+    }
+    return result;
+  }
+
+  function handleFirstLetter(): Result<{ letter: string }> {
+    if (!session) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const t = now();
+    const result = useFirstLetter(state, session, t);
+    if (result.ok) {
+      persist();
+      updateHeader(t);
+      syncActiveTab(t, false);
+    }
+    return result;
+  }
+
+  // --- Pestaña Lista -------------------------------------------------------
+  const listHandlers: ListTabHandlers = {
+    onToggleExchange: handleToggleExchange,
+    onConfirmExchange: handleConfirmExchange,
+    onCancelExchange: handleCancelExchange,
+    onBuyGolden: handleBuyGolden,
+    onSpeak: speakConcept,
+  };
+
+  function syncList(t: number, force: boolean): void {
+    const view = { state, now: t, selected, message: exchangeMessage, canSpeak };
+    const signature = listSignature(view);
+    if (force || !listInstance || signature !== listSig) {
+      listSig = signature;
+      listInstance = createListTab(view, listHandlers);
+      tabContent.replaceChildren(listInstance.element);
+    }
+    listInstance.update(t);
+  }
+
+  function handleToggleExchange(conceptId: ConceptId): void {
+    if (selected.includes(conceptId)) {
+      selected = selected.filter((id) => id !== conceptId);
+    } else if (selected.length < 2) {
+      selected = [...selected, conceptId];
+    }
+    exchangeMessage = null;
+    const t = now();
+    updateHeader(t);
+    syncActiveTab(t, false);
+  }
+
+  function handleCancelExchange(): void {
+    selected = [];
+    exchangeMessage = null;
+    syncActiveTab(now(), false);
+  }
+
+  function handleConfirmExchange(): void {
+    if (selected.length !== 2) {
+      return;
+    }
+    const t = now();
+    const result = exchangeCards(state, selected, t);
+    if (!result.ok) {
+      exchangeMessage =
+        result.reason === 'not-enough-cards' ? TEXT.list.exchangeNoCards : TEXT.list.actionFailed;
+      syncActiveTab(t, false);
+      return;
+    }
+    const native = state.nativeLanguage;
+    const removedNames = result.removed
+      .map((id) => meaningOf(getConcept(id), native))
+      .join(' + ');
+    const gained = getConcept(result.gained);
+    const gainedLabel = `${gained.emoji}${gained.isAction ? '⚡' : ''} ${meaningOf(gained, native)}`;
+    exchangeMessage = TEXT.list.exchangeDone(removedNames, gainedLabel);
+    selected = [];
+    invalidateFeedback();
+    persist();
+    playReward();
+    continueAfterAction(now());
+  }
+
+  function handleBuyGolden(conceptId: ConceptId): void {
+    const t = now();
+    const result = buyGolden(state, conceptId, t);
+    if (!result.ok) {
+      exchangeMessage =
+        result.reason === 'not-enough-sparks' ? TEXT.list.goldenNotEnough : TEXT.list.actionFailed;
+      syncActiveTab(t, false);
+      return;
+    }
+    exchangeMessage = TEXT.list.goldenDone(
+      meaningOf(getConcept(conceptId), state.nativeLanguage),
+    );
+    selected = [];
+    invalidateFeedback();
+    persist();
+    playReward();
+    continueAfterAction(now());
+  }
+
+  // --- Pestaña Tienda ------------------------------------------------------
+  const shopHandlers: ShopTabHandlers = {
+    onSelectAlbum: handleSelectShopAlbum,
+    onBuyChoice: handleBuyChoice,
+    onBuyPack: handleBuyPack,
+    onBuyUpgrade: handleBuyUpgrade,
+  };
+
+  function syncShop(t: number, force: boolean): void {
+    const view = { state, now: t, message: shopMessage };
+    const signature = shopSignature(view);
+    if (force || signature !== shopSig) {
+      shopSig = signature;
+      tabContent.replaceChildren(createShopTab(view, shopHandlers));
+    }
+  }
+
+  function handleSelectShopAlbum(album: ShopAlbumId): void {
+    const t = now();
+    advanceTo(state, t);
+    try {
+      setShopAlbum(state, album);
+    } catch {
+      return;
+    }
+    shopMessage = null;
+    persist();
+    updateHeader(t);
+    syncActiveTab(t, false);
+    syncTestPanel();
+  }
+
+  function handleBuyChoice(): void {
+    const t = now();
+    const result = buyChoiceOffer(state, t);
+    if (!result.ok) {
+      shopMessage = shopReasonText(result.reason);
+      syncActiveTab(t, false);
+      return;
+    }
+    shopMessage = null;
+    session = null;
+    persist();
+    playReward();
+    continueAfterAction(t);
+  }
+
+  function handleBuyPack(): void {
+    const t = now();
+    const result = buyPack(state, t);
+    if (!result.ok) {
+      shopMessage = shopReasonText(result.reason);
+      syncActiveTab(t, false);
+      return;
+    }
+    const gainedNames = result.concepts
+      .map((conceptId) => {
+        const concept = getConcept(conceptId);
+        return `${concept.emoji}${concept.isAction ? '⚡' : ''} ${meaningOf(concept, state.nativeLanguage)}`;
+      })
+      .join(', ');
+    shopMessage = TEXT.shop.packResult(gainedNames);
+    session = null;
+    persist();
+    playReward();
+    continueAfterAction(t);
+  }
+
+  function handleBuyUpgrade(kind: UpgradeKind): void {
+    const t = now();
+    const result = buyUpgrade(state, kind, t);
+    if (!result.ok) {
+      shopMessage = shopReasonText(result.reason);
+      syncActiveTab(t, false);
+      return;
+    }
+    const perLevelBonusPercent = Math.round(CONFIG.production.upgradeBonusPerLevel * 100);
+    const upgradeTitle =
+      kind === 'production'
+        ? TEXT.shop.upgrades.production.title(perLevelBonusPercent)
+        : TEXT.shop.upgrades.dust.title;
+    shopMessage = TEXT.shop.upgradeDone(upgradeTitle, result.level);
+    persist();
+    playReward();
+    const freshNow = now();
+    updateHeader(freshNow);
+    syncActiveTab(freshNow, false);
+    syncTestPanel();
+  }
+
+  // --- Panel de pruebas ----------------------------------------------------
+  const testPanelHandlers: TestPanelHandlers = {
+    onDailyLimitChange: handleDailyLimitChange,
+    onPassDay: handlePassDay,
+    onResetStep: handleResetStep,
+    onResetConfirm: handleResetConfirm,
+  };
+
+  function syncTestPanel(force = false): void {
+    if (!testFooter) {
+      return;
+    }
+    const view: TestPanelView = { state, message: testMessage, resetStep };
+    const signature = testPanelSignature(view);
+    if (force || signature !== testPanelSig || !testFooter.hasChildNodes()) {
+      testPanelSig = signature;
+      testFooter.replaceChildren(createTestPanel(view, testPanelHandlers));
+    }
+  }
+
+  function handleDailyLimitChange(limit: DailyLimit): void {
+    const t = now();
+    advanceTo(state, t);
+    setDailyLimit(state, limit);
+    testMessage = null;
+    persist();
+    updateHeader(t);
+    syncTestPanel();
+    syncActiveTab(t, false);
+  }
+
+  function handlePassDay(): void {
+    const wallNow = clock.now();
+    const { passiveGained } = advanceDebugDay(state, wallNow);
+    testMessage = TEXT.testPanel.dayDone(formatDecimal(passiveGained, 1, 1));
+    resetStep = 0;
+    session = null;
+    persist();
+    const t = now();
+    ensureSession(t);
+    updateHeader(t);
+    syncActiveTab(t, false);
+    syncTestPanel();
+  }
+
+  function handleResetStep(step: ResetStep): void {
+    resetStep = step;
+    syncTestPanel();
+  }
+
+  function handleResetConfirm(): void {
+    const wallNow = clock.now();
+    resetState(state, wallNow);
+    resetStep = 0;
+    testMessage = TEXT.testPanel.resetDone;
+    selected = [];
+    exchangeMessage = null;
+    shopMessage = null;
+    noticeSlot.replaceChildren();
+    invalidateFeedback();
+    session = null;
+    activeTab = 'list';
+    updateTabButtons();
+    persist();
+    const t = now();
+    updateHeader(t);
+    ensureSession(t);
+    renderTabContent(t, true);
+    syncTestPanel();
+  }
+
+  // --- Pestañas ------------------------------------------------------------
+  function syncAlbums(force: boolean): void {
+    const signature = albumsSignature(state);
+    if (force || signature !== albumsSig) {
+      albumsSig = signature;
+      tabContent.replaceChildren(createAlbumsTab(state));
+    }
+  }
+
+  function updateTabButtons(): void {
+    for (const [id, button] of tabButtons) {
+      const active = id === activeTab;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    }
+    tabContent.setAttribute('aria-labelledby', `tab-${activeTab}`);
+  }
+
+  function renderTabContent(t: number, force: boolean): void {
+    if (activeTab === 'list') {
+      syncList(t, force);
+    } else if (activeTab === 'albums') {
+      syncAlbums(force);
+    } else {
+      syncShop(t, force);
+    }
+  }
+
+  function syncActiveTab(t: number, force: boolean): void {
+    renderTabContent(t, force);
+  }
+
+  function switchTab(tab: TabId): void {
+    if (activeTab === tab) {
+      return;
+    }
+    activeTab = tab;
+    updateTabButtons();
+    renderTabContent(now(), true);
+  }
+
+  // --- Bucle temporal y guardado ------------------------------------------
+  function tick(): void {
+    const t = now();
+    advanceTo(state, t);
+    updateHeader(t);
+    if (!feedback) {
+      ensureSession(t);
+      updateQuestionDynamic(t);
+    }
+    syncActiveTab(t, false);
+    syncTestPanel();
+    if (Date.now() - lastPersistedAt >= CONFIG.save.autosaveMs) {
+      persist();
+    }
+  }
+
+  function saveOnExit(): void {
+    advanceTo(state, now());
+    persist();
+  }
+
+  // --- Arranque ------------------------------------------------------------
+  updateTabButtons();
+  const startNow = now();
+  updateHeader(startNow);
+  ensureSession(startNow);
+  renderTabContent(startNow, true);
+  syncTestPanel(true);
+  persist();
+
+  window.setInterval(tick, CONFIG.intervals.tickMs);
+  window.addEventListener('pagehide', saveOnExit);
+  window.addEventListener('beforeunload', saveOnExit);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      saveOnExit();
+    } else {
+      tick();
+    }
+  });
+}
+
+function createLoadNotice(status: string): HTMLElement | null {
+  let text: string | null = null;
+  if (status === 'invalid') {
+    text = TEXT.notices.invalidSave;
+  } else if (status === 'version-mismatch') {
+    text = TEXT.notices.versionMismatch;
+  }
+  if (!text) {
+    return null;
+  }
+  const dismiss = h('button', {
+    class: 'notice__dismiss',
+    text: '✕',
+    title: TEXT.notices.dismiss,
+    attrs: { type: 'button', 'aria-label': TEXT.notices.dismiss },
+  });
+  const banner = h('div', { class: 'notice', attrs: { role: 'status' } }, [
+    h('span', { class: 'notice__text', text }),
+    dismiss,
+  ]);
+  dismiss.addEventListener('click', () => banner.remove());
+  return banner;
+}
