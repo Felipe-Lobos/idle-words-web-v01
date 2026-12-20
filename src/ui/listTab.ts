@@ -101,14 +101,22 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
 
   element.append(
     h('div', { class: 'tab-heading' }, [
-      h('h2', { class: 'tab-title', text: TEXT.list.title }),
+      h('h2', {
+        class: 'tab-title',
+        text: TEXT.list.title,
+        attrs: view.message ? {} : { tabindex: '-1', 'data-focus-fallback': '' },
+      }),
       h('span', { class: 'tab-count', text: TEXT.list.count(ownedCount) }),
     ]),
   );
 
   if (view.message) {
     element.append(
-      h('p', { class: 'list-message', text: view.message, attrs: { role: 'status' } }),
+      h('p', {
+        class: 'list-message',
+        text: view.message,
+        attrs: { role: 'status', tabindex: '-1', 'data-focus-fallback': '' },
+      }),
     );
   }
 
@@ -146,6 +154,7 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
             text: TEXT.actions.listen,
             title: TEXT.list.listen(word),
             attrs: { type: 'button', 'aria-label': TEXT.list.listen(word) },
+            dataset: { focusId: `speak-${conceptId}` },
             on: { click: () => handlers.onSpeak(conceptId) },
           }),
         );
@@ -157,6 +166,7 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
           title: goldenAffordable ? TEXT.list.goldenButtonTitle : TEXT.list.goldenNotEnough,
           disabled: !goldenAffordable,
           attrs: { type: 'button' },
+          dataset: { focusId: `golden-${conceptId}` },
           on: { click: () => handlers.onBuyGolden(conceptId) },
         });
         actions.push(goldenButton);
@@ -193,6 +203,7 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
             'aria-pressed': String(isSelected),
             'aria-label': `${label}: ${meaning}`,
           },
+          dataset: { focusId: `exchange-${conceptId}` },
           on: { click: () => handlers.onToggleExchange(conceptId) },
         });
         actions.push(exchangeButton);
@@ -254,12 +265,14 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
       text: TEXT.list.exchangeConfirm,
       disabled: view.selected.length !== 2,
       attrs: { type: 'button' },
+      dataset: { focusId: 'exchange-confirm' },
       on: { click: () => handlers.onConfirmExchange() },
     });
     const cancelButton = h('button', {
       class: 'ghost-button',
       text: TEXT.list.exchangeCancel,
       attrs: { type: 'button' },
+      dataset: { focusId: 'exchange-cancel' },
       on: { click: () => handlers.onCancelExchange() },
     });
     element.append(

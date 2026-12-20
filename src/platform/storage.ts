@@ -2,7 +2,8 @@ import { CONFIG } from '../game/config';
 
 export interface SaveStorage {
   read(): string | null;
-  write(raw: string): void;
+  /** Devuelve `false` si el navegador bloquea o no puede completar el guardado. */
+  write(raw: string): boolean;
   clear(): void;
 }
 
@@ -14,7 +15,7 @@ function getLocalStorage(): Storage | null {
   }
 }
 
-/** Guardado local en el navegador; si localStorage no está disponible, falla en silencio. */
+/** Guardado local en el navegador; `write` devuelve `false` si el almacenamiento está bloqueado o lleno. */
 export function createLocalStorage(key: string = CONFIG.save.storageKey): SaveStorage {
   return {
     read() {
@@ -26,9 +27,14 @@ export function createLocalStorage(key: string = CONFIG.save.storageKey): SaveSt
     },
     write(raw: string) {
       try {
-        getLocalStorage()?.setItem(key, raw);
+        const storage = getLocalStorage();
+        if (!storage) {
+          return false;
+        }
+        storage.setItem(key, raw);
+        return true;
       } catch {
-        // Almacenamiento lleno o bloqueado: la partida sigue en memoria.
+        return false;
       }
     },
     clear() {

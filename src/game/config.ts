@@ -124,6 +124,8 @@ export const CONFIG = {
     correctPauseMs: 1_600,
     /** Pausa del mensaje de fallo antes de pasar a la siguiente pregunta (el jugador puede avanzar antes). */
     wrongPauseMs: 2_600,
+    /** Pausa mínima del mensaje si el sistema pide reducir movimiento. */
+    reducedMotionPauseMs: 4_000,
     /** Frecuencia de refresco de la interfaz. */
     tickMs: 250,
   },

@@ -71,21 +71,36 @@ export function shopSignature(view: ShopTabView): string {
   ]);
 }
 
-function createBuyBlock(
-  label: string,
-  price: number,
-  help: string,
-  blockedReason: string | null,
-  onClick: () => void,
-): HTMLElement {
-  const disabled = blockedReason !== null;
+/** Motivos que bloquean las dos compras a la vez y se muestran una sola vez encima del par. */
+const SHARED_REASONS: ReadonlySet<FailureReason> = new Set([
+  'pending-offer',
+  'daily-limit',
+  'backlog',
+  'invalid',
+  'already-used',
+  'not-allowed',
+]);
+
+interface BuyBlockOptions {
+  focusId: string;
+  label: string;
+  price: number;
+  help: string;
+  blockedReason: string | null;
+  localReason: string | null;
+  onClick: () => void;
+}
+
+function createBuyBlock(options: BuyBlockOptions): HTMLElement {
+  const { focusId, label, price, help, blockedReason, localReason, onClick } = options;
   const button = h(
     'button',
     {
       class: 'shop-buy__button',
-      disabled,
+      disabled: blockedReason !== null,
       title: blockedReason ?? help,
       attrs: { type: 'button' },
+      dataset: { focusId },
       on: { click: onClick },
     },
     [
@@ -96,7 +111,7 @@ function createBuyBlock(
   return h('div', { class: 'shop-buy' }, [
     button,
     h('p', { class: 'shop-buy__help', text: help }),
-    ...(blockedReason ? [h('p', { class: 'shop-buy__reason', text: blockedReason })] : []),
+    ...(localReason ? [h('p', { class: 'shop-buy__reason', text: localReason })] : []),
   ]);
 }
 
@@ -147,6 +162,7 @@ function createUpgradeCard(options: UpgradeCardOptions): HTMLElement {
       disabled: reason !== null,
       title: reason ?? description,
       attrs: { type: 'button' },
+      dataset: { focusId: `upgrade-${kind}` },
       on: { click: onBuy },
     }),
     ...(reason ? [h('p', { class: 'shop-buy__reason', text: reason })] : []),
@@ -172,6 +188,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
     {
       class: 'select-input',
       attrs: { id: 'shop-album', 'aria-label': TEXT.shop.albumLabel },
+      dataset: { focusId: 'shop-album' },
     },
     [
       h('option', { text: TEXT.shop.anyAlbum, attrs: { value: 'any' } }),
@@ -208,7 +225,13 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
   });
 
   const children: HTMLElement[] = [
-    h('div', { class: 'tab-heading' }, [h('h2', { class: 'tab-title', text: TEXT.shop.title })]),
+    h('div', { class: 'tab-heading' }, [
+      h('h2', {
+        class: 'tab-title',
+        text: TEXT.shop.title,
+        attrs: { tabindex: '-1', 'data-focus-fallback': '' },
+      }),
+    ]),
     scopeRow,
     info,
   ];
@@ -228,22 +251,51 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
     );
   }
 
+  const choiceReason = choiceCheck.ok ? null : choiceCheck.reason;
+  const packReason = packCheck.ok ? null : packCheck.reason;
+  const sharedReasons: FailureReason[] = [];
+  for (const reason of [choiceReason, packReason]) {
+    if (
+      reason &&
+      SHARED_REASONS.has(reason) &&
+      !(reason === 'pending-offer' && state.pendingOffer) &&
+      !sharedReasons.includes(reason)
+    ) {
+      sharedReasons.push(reason);
+    }
+  }
+  if (sharedReasons.length > 0) {
+    children.push(
+      h('p', {
+        class: 'shop-shared-reason',
+        text: sharedReasons.map(shopReasonText).join(' '),
+        attrs: { role: 'note' },
+      }),
+    );
+  }
+  const localReason = (reason: FailureReason | null): string | null =>
+    reason && !SHARED_REASONS.has(reason) ? shopReasonText(reason) : null;
+
   children.push(
     h('div', { class: 'shop-buys' }, [
-      createBuyBlock(
-        TEXT.shop.choiceButton,
-        choicePrice,
-        TEXT.shop.choiceHelp,
-        choiceCheck.ok ? null : shopReasonText(choiceCheck.reason),
-        handlers.onBuyChoice,
-      ),
-      createBuyBlock(
-        TEXT.shop.packButton,
-        packCost,
-        TEXT.shop.packHelp,
-        packCheck.ok ? null : shopReasonText(packCheck.reason),
-        handlers.onBuyPack,
-      ),
+      createBuyBlock({
+        focusId: 'shop-choice',
+        label: TEXT.shop.choiceButton,
+        price: choicePrice,
+        help: TEXT.shop.choiceHelp,
+        blockedReason: choiceReason ? shopReasonText(choiceReason) : null,
+        localReason: localReason(choiceReason),
+        onClick: handlers.onBuyChoice,
+      }),
+      createBuyBlock({
+        focusId: 'shop-pack',
+        label: TEXT.shop.packButton,
+        price: packCost,
+        help: TEXT.shop.packHelp,
+        blockedReason: packReason ? shopReasonText(packReason) : null,
+        localReason: localReason(packReason),
+        onClick: handlers.onBuyPack,
+      }),
     ]),
   );
 

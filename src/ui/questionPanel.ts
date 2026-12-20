@@ -40,17 +40,33 @@ export function countdownText(nextAt: number, now: number): string {
   return TEXT.question.countdownLabel(formatDuration(nextAt - now));
 }
 
-function createEliminateButton(deps: QuestionPanelDeps): HTMLButtonElement {
+function createEliminateControl(deps: QuestionPanelDeps): HTMLElement {
   const used = deps.session.eliminated !== null;
   const cost = CONFIG.hints.eliminateCost;
-  return h('button', {
+  const affordable = deps.state.sparks >= cost;
+  const insufficient = !used && !affordable;
+  const reason = h('p', {
+    class: 'hint-line',
+    text: insufficient ? TEXT.question.hintNotEnough : '',
+    attrs: { id: 'eliminate-hint', role: 'status', 'aria-live': 'polite' },
+    dataset: insufficient ? { hintReason: 'true' } : {},
+  });
+  const button = h('button', {
     class: 'hint-button',
-    disabled: used || deps.state.sparks < cost,
+    disabled: used || !affordable,
     text: used
       ? TEXT.question.eliminateUsed
       : `${TEXT.question.eliminate} (${TEXT.question.cost(cost)})`,
-    attrs: { type: 'button', title: TEXT.question.eliminateTitle },
-    dataset: { hintCost: String(cost), hintUsed: used ? 'true' : 'false' },
+    attrs: {
+      type: 'button',
+      title: insufficient ? TEXT.question.hintNotEnough : TEXT.question.eliminateTitle,
+      'aria-describedby': 'eliminate-hint',
+    },
+    dataset: {
+      hintCost: String(cost),
+      hintUsed: used ? 'true' : 'false',
+      hintTitle: TEXT.question.eliminateTitle,
+    },
     on: {
       click: () => {
         if (deps.session.eliminated === null) {
@@ -59,6 +75,7 @@ function createEliminateButton(deps: QuestionPanelDeps): HTMLButtonElement {
       },
     },
   });
+  return h('div', { class: 'hint-control' }, [button, reason]);
 }
 
 function buildOnboarding(deps: QuestionPanelDeps): HTMLElement {
@@ -121,7 +138,11 @@ function buildOffer(deps: QuestionPanelDeps, conceptIds: readonly ConceptId[]): 
 
 function buildCountdown(deps: QuestionPanelDeps, nextAt: number): HTMLElement {
   return h('div', { class: 'panel-body panel-body--countdown' }, [
-    h('h2', { class: 'panel-title', text: TEXT.question.countdownTitle }),
+    h('h2', {
+      class: 'panel-title',
+      text: TEXT.question.countdownTitle,
+      attrs: { tabindex: '-1' },
+    }),
     h('p', { class: 'panel-subtitle', text: TEXT.question.countdownSubtitle }),
     h('div', {
       class: 'countdown__time',
@@ -139,12 +160,13 @@ function buildDiscover(deps: QuestionPanelDeps, conceptId: ConceptId): HTMLEleme
     h('p', { class: 'discover__word', text: word }),
   ];
   if (deps.canSpeak) {
+    const listenLabel = TEXT.question.listenNewWord(word);
     wordRowChildren.push(
       h('button', {
         class: 'speak-button',
         text: TEXT.actions.listen,
-        title: TEXT.question.listen(word),
-        attrs: { type: 'button', 'aria-label': TEXT.question.listen(word) },
+        title: listenLabel,
+        attrs: { type: 'button', 'aria-label': listenLabel },
         on: { click: () => deps.onSpeak(conceptId) },
       }),
     );
@@ -189,9 +211,14 @@ function buildChooseWord(deps: QuestionPanelDeps, session: QuestionSession): HTM
 
   return h('div', { class: 'panel-body panel-body--quiz' }, [
     h('p', { class: 'kicker', text: TEXT.question.chooseWordPrompt(languageLabel) }),
-    renderEmoji(concept.emoji, concept.isAction, 'xl'),
+    renderEmoji(
+      concept.emoji,
+      concept.isAction,
+      'xl',
+      TEXT.question.optionEmojiLabel(meaningOf(concept, deps.state.nativeLanguage), concept.isAction),
+    ),
     h('div', { class: 'options-grid' }, optionButtons),
-    createEliminateButton(deps),
+    createEliminateControl(deps),
   ]);
 }
 
@@ -228,7 +255,7 @@ function buildChooseEmoji(deps: QuestionPanelDeps, session: QuestionSession): HT
     h('p', { class: 'kicker', text: TEXT.question.chooseEmojiPrompt }),
     h('p', { class: 'quiz-word', text: word }),
     h('div', { class: 'options-grid options-grid--emoji' }, optionButtons),
-    createEliminateButton(deps),
+    createEliminateControl(deps),
   ]);
 }
 
@@ -264,7 +291,7 @@ function buildTypeWord(deps: QuestionPanelDeps, session: QuestionSession): HTMLE
   });
   const hintLine = h('p', {
     class: 'hint-line',
-    attrs: { role: 'status', 'aria-live': 'polite' },
+    attrs: { id: 'first-letter-hint', role: 'status', 'aria-live': 'polite' },
   });
 
   const form = h(
@@ -299,14 +326,28 @@ function buildTypeWord(deps: QuestionPanelDeps, session: QuestionSession): HTMLE
   });
 
   const firstLetterUsed = session.firstLetterUsed;
+  const firstLetterAffordable = deps.state.sparks >= cost;
+  const firstLetterInsufficient = !firstLetterUsed && !firstLetterAffordable;
+  if (firstLetterInsufficient) {
+    hintLine.textContent = TEXT.question.hintNotEnough;
+    hintLine.dataset.hintReason = 'true';
+  }
   const firstLetterButton = h('button', {
     class: 'hint-button',
-    disabled: firstLetterUsed || deps.state.sparks < cost,
+    disabled: firstLetterUsed || !firstLetterAffordable,
     text: firstLetterUsed
       ? TEXT.question.firstLetterUsed
       : `${TEXT.question.firstLetter} (${TEXT.question.cost(cost)})`,
-    attrs: { type: 'button', title: TEXT.question.firstLetterTitle },
-    dataset: { hintCost: String(cost), hintUsed: firstLetterUsed ? 'true' : 'false' },
+    attrs: {
+      type: 'button',
+      title: firstLetterInsufficient ? TEXT.question.hintNotEnough : TEXT.question.firstLetterTitle,
+      'aria-describedby': 'first-letter-hint',
+    },
+    dataset: {
+      hintCost: String(cost),
+      hintUsed: firstLetterUsed ? 'true' : 'false',
+      hintTitle: TEXT.question.firstLetterTitle,
+    },
   });
   firstLetterButton.addEventListener('click', () => {
     if (session.firstLetterUsed) {
@@ -317,10 +358,13 @@ function buildTypeWord(deps: QuestionPanelDeps, session: QuestionSession): HTMLE
       firstLetterButton.dataset.hintUsed = 'true';
       firstLetterButton.disabled = true;
       firstLetterButton.textContent = TEXT.question.firstLetterUsed;
+      delete hintLine.dataset.hintReason;
       hintLine.textContent = TEXT.question.firstLetterHint(result.letter);
     } else if (result.reason === 'not-enough-sparks') {
+      hintLine.dataset.hintReason = 'true';
       hintLine.textContent = TEXT.question.hintNotEnough;
     } else {
+      delete hintLine.dataset.hintReason;
       hintLine.textContent = TEXT.question.hintNotAllowed;
     }
   });
@@ -331,7 +375,12 @@ function buildTypeWord(deps: QuestionPanelDeps, session: QuestionSession): HTMLE
       text: TEXT.question.typePrompt(languageLabel),
       attrs: { for: 'type-input' },
     }),
-    renderEmoji(concept.emoji, concept.isAction, 'xl'),
+    renderEmoji(
+      concept.emoji,
+      concept.isAction,
+      'xl',
+      TEXT.question.optionEmojiLabel(meaningOf(concept, deps.state.nativeLanguage), concept.isAction),
+    ),
     form,
     message,
     firstLetterButton,
@@ -405,14 +454,11 @@ export function createFeedbackPanel(
     }
   }
 
-  const panel = h(
+  const summary = h(
     'div',
     {
-      class: `panel-body panel-body--feedback feedback ${
-        result.correct ? 'feedback--correct' : 'feedback--wrong'
-      }`,
-      attrs: { role: 'status' },
-      dataset: { feedback: '' },
+      class: 'feedback__summary',
+      attrs: { role: 'status', 'aria-live': 'polite' },
     },
     [
       h('div', {
@@ -423,36 +469,53 @@ export function createFeedbackPanel(
       h('h2', {
         class: 'feedback__title',
         text: result.correct ? TEXT.feedback.correct : TEXT.feedback.wrong,
+        attrs: { tabindex: '-1', 'data-feedback-focus': '' },
       }),
       h('div', { class: 'feedback__answer' }, [
         renderEmoji(result.correctEmoji, concept.isAction, 'md'),
         h('span', { text: TEXT.feedback.answerWas(result.correctWord, meaning) }),
-        ...(options.canSpeak && options.onSpeak
-          ? [
-              h('button', {
-                class: 'speak-button speak-button--inline',
-                text: TEXT.actions.listen,
-                title: TEXT.feedback.listen(result.correctWord),
-                attrs: {
-                  type: 'button',
-                  'aria-label': TEXT.feedback.listen(result.correctWord),
-                },
-                on: { click: () => options.onSpeak?.() },
-              }),
-            ]
-          : []),
       ]),
       ...lines.map((line) => h('p', { class: 'feedback__line', text: line })),
-      ...(options.onNext
-        ? [
-            h('button', {
-              class: 'ghost-button feedback__next',
-              text: TEXT.actions.next,
-              attrs: { type: 'button' },
-              on: { click: () => options.onNext?.() },
-            }),
-          ]
-        : []),
+    ],
+  );
+
+  const actions: HTMLElement[] = [];
+  if (options.canSpeak && options.onSpeak) {
+    actions.push(
+      h('button', {
+        class: 'speak-button speak-button--inline',
+        text: TEXT.actions.listen,
+        title: TEXT.feedback.listen(result.correctWord),
+        attrs: {
+          type: 'button',
+          'aria-label': TEXT.feedback.listen(result.correctWord),
+        },
+        on: { click: () => options.onSpeak?.() },
+      }),
+    );
+  }
+  if (options.onNext) {
+    actions.push(
+      h('button', {
+        class: 'ghost-button feedback__next',
+        text: TEXT.actions.next,
+        attrs: { type: 'button' },
+        on: { click: () => options.onNext?.() },
+      }),
+    );
+  }
+
+  const panel = h(
+    'div',
+    {
+      class: `panel-body panel-body--feedback feedback ${
+        result.correct ? 'feedback--correct' : 'feedback--wrong'
+      }`,
+      dataset: { feedback: '' },
+    },
+    [
+      summary,
+      ...(actions.length > 0 ? [h('div', { class: 'feedback__actions' }, actions)] : []),
       h('div', { class: 'feedback__timer', attrs: { 'aria-hidden': 'true' } }),
     ],
   );

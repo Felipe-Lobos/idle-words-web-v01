@@ -89,6 +89,8 @@ type TabId = 'list' | 'albums' | 'shop';
 
 const TAB_IDS: readonly TabId[] = ['list', 'albums', 'shop'];
 
+const INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea';
+
 function tabLabel(id: TabId): string {
   if (id === 'list') {
     return TEXT.tabs.list;
@@ -127,31 +129,45 @@ function renderLanguagePicker(root: HTMLElement, onPick: (locale: NativeLanguage
 }
 
 /**
- * Controlador de la interfaz: conecta el estado puro con el DOM, el guardado local,
- * el reloj real y los sonidos. El panel de pregunta no se desmonta al cambiar de pestaña.
+ * Punto de entrada: carga la partida o muestra el selector de idioma en el primer arranque.
+ * Si el navegador bloquea el guardado, el primer arranque continúa en memoria con un aviso
+ * en lugar de recargar en bucle hacia el selector.
  */
 export function createApp(options: AppOptions): void {
-  const { root, storage, clock, sound, speech } = options;
-  const canSpeak = speech.isSupported();
-
-  // --- Carga inicial -------------------------------------------------------
+  const { root, storage, clock } = options;
   const wallNow = clock.now();
   const loaded = loadState(storage.read(), wallNow);
 
-  // Primer arranque: elegir idioma nativo antes de crear la partida.
   if (loaded.status === 'empty') {
     renderLanguagePicker(root, (locale) => {
       const fresh = createInitialState(wallNow, locale);
-      storage.write(serializeState(fresh));
-      window.location.reload();
+      if (storage.write(serializeState(fresh))) {
+        window.location.reload();
+        return;
+      }
+      runGame(options, fresh, loaded.status, true);
     });
     return;
   }
 
-  const state: GameState = loaded.state;
+  runGame(options, loaded.state, loaded.status, false);
+}
+
+/**
+ * Controlador de la interfaz: conecta el estado puro con el DOM, el guardado local,
+ * el reloj real y los sonidos. El panel de pregunta no se desmonta al cambiar de pestaña.
+ */
+function runGame(
+  options: AppOptions,
+  state: GameState,
+  loadStatus: string,
+  storageBlocked: boolean,
+): void {
+  const { root, storage, clock, sound, speech } = options;
+  const canSpeak = speech.isSupported();
   setUiLocale(state.nativeLanguage);
   document.documentElement.lang = state.nativeLanguage;
-  advanceTo(state, gameNow(state, wallNow));
+  advanceTo(state, gameNow(state, clock.now()));
 
   // --- Estado de la interfaz ----------------------------------------------
   let activeTab: TabId = 'list';
@@ -159,6 +175,10 @@ export function createApp(options: AppOptions): void {
   let feedback: AnsweredResult | null = null;
   let feedbackToken = 0;
   let feedbackTimer: number | null = null;
+  let feedbackDeadline = 0;
+  let feedbackRemaining = 0;
+  let feedbackPaused = false;
+  let storageWarningShown = false;
   let selected: ConceptId[] = [];
   let exchangeMessage: string | null = null;
   let shopMessage: string | null = null;
@@ -173,9 +193,18 @@ export function createApp(options: AppOptions): void {
 
   const now = (): number => gameNow(state, clock.now());
 
-  function persist(): void {
-    storage.write(serializeState(state));
+  function persist(): boolean {
+    const ok = storage.write(serializeState(state));
     lastPersistedAt = Date.now();
+    if (!ok && !storageWarningShown) {
+      storageWarningShown = true;
+      showNotice(TEXT.notices.storageBlocked);
+    }
+    return ok;
+  }
+
+  function showNotice(text: string): void {
+    noticeSlot.replaceChildren(createNoticeBanner(text));
   }
 
   // --- Esqueleto del DOM ---------------------------------------------------
@@ -269,9 +298,13 @@ export function createApp(options: AppOptions): void {
   ]);
 
   const noticeSlot = h('div', { class: 'notice-slot' });
-  const loadNotice = createLoadNotice(loaded.status);
+  const loadNotice = createLoadNotice(loadStatus);
   if (loadNotice) {
     noticeSlot.append(loadNotice);
+  }
+  if (storageBlocked) {
+    storageWarningShown = true;
+    noticeSlot.append(createNoticeBanner(TEXT.notices.storageBlocked));
   }
 
   const panel = h('section', {
@@ -343,6 +376,21 @@ export function createApp(options: AppOptions): void {
     h('div', { class: 'app' }, [header, noticeSlot, panel, tabsNav, main, testFooter]),
   );
 
+  // La cabecera fija de escritorio puede cambiar de alto al hacer zoom: el CSS usa esta medida
+  // como scroll-padding para que el foco nunca quede tapado al desplazarse.
+  const syncStickyHeaderHeight = (): void => {
+    document.documentElement.style.setProperty(
+      '--sticky-header-h',
+      `${Math.round(header.getBoundingClientRect().height)}px`,
+    );
+  };
+  syncStickyHeaderHeight();
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(syncStickyHeaderHeight).observe(header);
+  } else {
+    window.addEventListener('resize', syncStickyHeaderHeight);
+  }
+
   // --- Cabecera ------------------------------------------------------------
   function updateHeader(t: number): void {
     sparksValue.textContent = formatSparks(state.sparks);
@@ -410,10 +458,17 @@ export function createApp(options: AppOptions): void {
     if (native === state.nativeLanguage) {
       return;
     }
+    const previousNative = state.nativeLanguage;
+    const previousActive = state.activeLanguage;
     advanceTo(state, now());
     setNativeLanguage(state, native);
-    persist();
-    window.location.reload();
+    if (persist()) {
+      window.location.reload();
+      return;
+    }
+    state.nativeLanguage = previousNative;
+    state.activeLanguage = previousActive;
+    nativeSelect.value = previousNative;
   }
 
   function changeLanguage(language: LanguageId): void {
@@ -432,12 +487,66 @@ export function createApp(options: AppOptions): void {
   }
 
   // --- Panel de pregunta ---------------------------------------------------
-  function invalidateFeedback(): void {
-    feedbackToken += 1;
+  function clearFeedbackTimer(): void {
     if (feedbackTimer !== null) {
       window.clearTimeout(feedbackTimer);
       feedbackTimer = null;
     }
+    feedbackPaused = false;
+  }
+
+  function pauseFeedbackTimer(): void {
+    if (feedbackTimer === null || feedbackPaused) {
+      return;
+    }
+    window.clearTimeout(feedbackTimer);
+    feedbackTimer = null;
+    feedbackPaused = true;
+    feedbackRemaining = Math.max(0, feedbackDeadline - Date.now());
+    panel.querySelector('.feedback')?.classList.add('is-paused');
+  }
+
+  function resumeFeedbackTimer(): void {
+    if (!feedbackPaused || !feedback) {
+      return;
+    }
+    feedbackPaused = false;
+    panel.querySelector('.feedback')?.classList.remove('is-paused');
+    const token = feedbackToken;
+    feedbackDeadline = Date.now() + feedbackRemaining;
+    feedbackTimer = window.setTimeout(() => finishFeedback(token), feedbackRemaining);
+  }
+
+  function isInteractiveFeedbackFocus(feedbackEl: HTMLElement): boolean {
+    const active = document.activeElement;
+    return (
+      active instanceof HTMLElement &&
+      feedbackEl.contains(active) &&
+      active.matches(INTERACTIVE_SELECTOR)
+    );
+  }
+
+  function attachFeedbackTimerPause(feedbackEl: HTMLElement): void {
+    feedbackEl.addEventListener('focusin', () => {
+      if (isInteractiveFeedbackFocus(feedbackEl)) {
+        pauseFeedbackTimer();
+      }
+    });
+    feedbackEl.addEventListener('focusout', (event) => {
+      const next = event.relatedTarget;
+      const staysInteractive =
+        next instanceof HTMLElement &&
+        feedbackEl.contains(next) &&
+        next.matches(INTERACTIVE_SELECTOR);
+      if (!staysInteractive) {
+        resumeFeedbackTimer();
+      }
+    });
+  }
+
+  function invalidateFeedback(): void {
+    feedbackToken += 1;
+    clearFeedbackTimer();
     feedback = null;
     delete panel.dataset.feedback;
   }
@@ -447,7 +556,25 @@ export function createApp(options: AppOptions): void {
     for (const button of buttons) {
       const used = button.dataset.hintUsed === 'true';
       const cost = Number(button.dataset.hintCost);
-      button.disabled = used || state.sparks < cost;
+      const affordable = state.sparks >= cost;
+      button.disabled = used || !affordable;
+      button.title =
+        !used && !affordable ? TEXT.question.hintNotEnough : (button.dataset.hintTitle ?? '');
+      const describedBy = button.getAttribute('aria-describedby');
+      if (!describedBy) {
+        continue;
+      }
+      const reason = document.getElementById(describedBy);
+      if (!reason) {
+        continue;
+      }
+      if (!used && !affordable) {
+        reason.textContent = TEXT.question.hintNotEnough;
+        reason.dataset.hintReason = 'true';
+      } else if (reason.dataset.hintReason === 'true') {
+        delete reason.dataset.hintReason;
+        reason.textContent = '';
+      }
     }
   }
 
@@ -471,7 +598,22 @@ export function createApp(options: AppOptions): void {
     });
     panel.replaceChildren(content);
     syncHintButtons();
-    panel.querySelector<HTMLInputElement>('[data-autofocus]')?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    const focusIsNearPanel =
+      !active || active === document.body || panel.contains(active);
+    const autofocus = panel.querySelector<HTMLInputElement>('[data-autofocus]');
+    if (autofocus && focusIsNearPanel) {
+      autofocus.focus({ preventScroll: true });
+    }
+  }
+
+  function focusQuestionStart(): void {
+    const target =
+      panel.querySelector<HTMLElement>('[data-autofocus]') ??
+      panel.querySelector<HTMLElement>(
+        '.option-button:not(:disabled), .album-choice, .offer-card, .primary-button, .panel-title',
+      );
+    target?.focus({ preventScroll: true });
   }
 
   /** Crea una sesión si no hay o si la cuenta regresiva ya venció; renderiza si cambió. */
@@ -579,26 +721,31 @@ export function createApp(options: AppOptions): void {
 
     feedbackToken += 1;
     const token = feedbackToken;
-    if (feedbackTimer !== null) {
-      window.clearTimeout(feedbackTimer);
-    }
+    clearFeedbackTimer();
     feedback = result;
-    const pauseMs = result.correct
+    const basePauseMs = result.correct
       ? CONFIG.intervals.correctPauseMs
       : CONFIG.intervals.wrongPauseMs;
+    const pauseMs = prefersReducedMotion()
+      ? Math.max(basePauseMs, CONFIG.intervals.reducedMotionPauseMs)
+      : basePauseMs;
     panel.dataset.feedback = result.correct ? 'correct' : 'wrong';
-    panel.replaceChildren(
-      createFeedbackPanel(result, pauseMs, {
-        canSpeak,
-        onSpeak: () => speakConcept(result.correctConceptId),
-        onNext: () => finishFeedback(token),
-        nativeLanguage: state.nativeLanguage,
-      }),
-    );
+    const feedbackEl = createFeedbackPanel(result, pauseMs, {
+      canSpeak,
+      onSpeak: () => speakConcept(result.correctConceptId),
+      onNext: () => finishFeedback(token),
+      nativeLanguage: state.nativeLanguage,
+    });
+    panel.replaceChildren(feedbackEl);
+    attachFeedbackTimerPause(feedbackEl);
     updateHeader(t);
     syncActiveTab(t, false);
 
+    feedbackDeadline = Date.now() + pauseMs;
+    feedbackRemaining = pauseMs;
+    feedbackPaused = false;
     feedbackTimer = window.setTimeout(() => finishFeedback(token), pauseMs);
+    feedbackEl.querySelector<HTMLElement>('[data-feedback-focus]')?.focus({ preventScroll: true });
 
     return result;
   }
@@ -608,15 +755,18 @@ export function createApp(options: AppOptions): void {
     if (token !== feedbackToken) {
       return;
     }
+    const active = document.activeElement;
+    const keepFocus =
+      active instanceof HTMLElement && panel.contains(active) && active.matches(INTERACTIVE_SELECTOR);
     feedbackToken += 1;
-    if (feedbackTimer !== null) {
-      window.clearTimeout(feedbackTimer);
-      feedbackTimer = null;
-    }
+    clearFeedbackTimer();
     feedback = null;
     session = null;
     const nextNow = now();
     ensureSession(nextNow);
+    if (keepFocus) {
+      focusQuestionStart();
+    }
     updateHeader(nextNow);
     syncActiveTab(nextNow, false);
   }
@@ -631,6 +781,9 @@ export function createApp(options: AppOptions): void {
       persist();
       updateHeader(t);
       renderCurrentQuestion(t);
+      panel.querySelector<HTMLButtonElement>('.option-button:not(:disabled)')?.focus({
+        preventScroll: true,
+      });
       syncActiveTab(t, false);
     }
     return result;
@@ -659,13 +812,36 @@ export function createApp(options: AppOptions): void {
     onSpeak: speakConcept,
   };
 
+  /**
+   * Sustituye el contenido de la pestaña conservando el foco si estaba en un control
+   * con `data-focus-id`; si ese control desaparece, enfoca el destino de reserva.
+   */
+  function replacePanel(next: HTMLElement): void {
+    const active = document.activeElement;
+    const activeInPanel = active instanceof HTMLElement && tabPanel.contains(active);
+    const focusKey = activeInPanel
+      ? (active.closest<HTMLElement>('[data-focus-id]')?.dataset.focusId ?? null)
+      : null;
+    tabPanel.replaceChildren(next);
+    if (!activeInPanel) {
+      return;
+    }
+    let target = focusKey
+      ? tabPanel.querySelector<HTMLElement>(`[data-focus-id="${focusKey}"]`)
+      : null;
+    if (!target || (target as HTMLButtonElement).disabled) {
+      target = tabPanel.querySelector<HTMLElement>('[data-focus-fallback]');
+    }
+    target?.focus({ preventScroll: true });
+  }
+
   function syncList(t: number, force: boolean): void {
     const view = { state, now: t, selected, message: exchangeMessage, canSpeak };
     const signature = listSignature(view);
     if (force || !listInstance || signature !== listSig) {
       listSig = signature;
       listInstance = createListTab(view, listHandlers);
-      tabPanel.replaceChildren(listInstance.element);
+      replacePanel(listInstance.element);
     }
     listInstance.update(t);
   }
@@ -746,7 +922,7 @@ export function createApp(options: AppOptions): void {
     const signature = shopSignature(view);
     if (force || signature !== shopSig) {
       shopSig = signature;
-      tabPanel.replaceChildren(createShopTab(view, shopHandlers));
+      replacePanel(createShopTab(view, shopHandlers));
     }
   }
 
@@ -899,7 +1075,7 @@ export function createApp(options: AppOptions): void {
     const signature = albumsSignature(state);
     if (force || signature !== albumsSig) {
       albumsSig = signature;
-      tabPanel.replaceChildren(createAlbumsTab(state));
+      replacePanel(createAlbumsTab(state));
     }
   }
 
@@ -978,16 +1154,14 @@ export function createApp(options: AppOptions): void {
   });
 }
 
-function createLoadNotice(status: string): HTMLElement | null {
-  let text: string | null = null;
-  if (status === 'invalid') {
-    text = TEXT.notices.invalidSave;
-  } else if (status === 'version-mismatch') {
-    text = TEXT.notices.versionMismatch;
-  }
-  if (!text) {
-    return null;
-  }
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function createNoticeBanner(text: string): HTMLElement {
   const dismiss = h('button', {
     class: 'notice__dismiss',
     text: '✕',
@@ -1000,4 +1174,14 @@ function createLoadNotice(status: string): HTMLElement | null {
   ]);
   dismiss.addEventListener('click', () => banner.remove());
   return banner;
+}
+
+function createLoadNotice(status: string): HTMLElement | null {
+  let text: string | null = null;
+  if (status === 'invalid') {
+    text = TEXT.notices.invalidSave;
+  } else if (status === 'version-mismatch') {
+    text = TEXT.notices.versionMismatch;
+  }
+  return text ? createNoticeBanner(text) : null;
 }

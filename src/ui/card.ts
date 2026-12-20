@@ -30,15 +30,22 @@ const EMOJI_PX: Record<EmojiSize, number> = { sm: 24, md: 32, lg: 48, xl: 64 };
 /**
  * Emoji resuelto a través de la capa de arte. Las acciones llevan un ⚡ junto al emoji.
  * Si una imagen no carga (por ejemplo, sin red o sin archivo), se vuelve al emoji de texto.
+ * Sin `label` es decorativo (aria-hidden); con `label` expone un nombre accesible.
  */
-export function renderEmoji(emoji: string, isAction: boolean, size: EmojiSize = 'md'): HTMLElement {
+export function renderEmoji(
+  emoji: string,
+  isAction: boolean,
+  size: EmojiSize = 'md',
+  label?: string,
+): HTMLElement {
   const asset = appEmojiProvider.resolve(emoji, emoji);
   const px = EMOJI_PX[size];
   const imgAttrs: Record<string, string> = {
     src: asset.kind === 'image' ? asset.src : '',
-    alt: asset.kind === 'image' ? asset.alt : '',
+    alt: asset.kind === 'image' ? (label ?? asset.alt) : '',
     draggable: 'false',
     decoding: 'async',
+    loading: size === 'xl' ? 'eager' : 'lazy',
     width: String(px),
     height: String(px),
   };
@@ -70,7 +77,14 @@ export function renderEmoji(emoji: string, isAction: boolean, size: EmojiSize = 
       }),
     );
   }
-  return h('span', { class: `emoji emoji--${size}${isAction ? ' emoji--action' : ''}` }, children);
+  return h(
+    'span',
+    {
+      class: `emoji emoji--${size}${isAction ? ' emoji--action' : ''}`,
+      attrs: label ? { role: 'img', 'aria-label': label } : {},
+    },
+    children,
+  );
 }
 
 export interface CardFrameOptions {

@@ -49,7 +49,10 @@ export function formatDuration(ms: number): string {
   return `${minutes}:${pad(seconds)}`;
 }
 
-/** Convierte el factor de polvo (0,25–1) en porcentaje entero. */
+/** Porcentaje de polvo acumulado: 0 sin polvo y sube hasta 75 cuando la producción está al mínimo. */
 export function dustPercent(factor: number): number {
-  return Math.round(factor * 100);
+  if (factor >= 1) {
+    return 0;
+  }
+  return Math.max(1, Math.min(100, Math.round((1 - factor) * 100)));
 }

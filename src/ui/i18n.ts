@@ -50,6 +50,7 @@ const TEXT_ES = {
     firstLetterHint: (letter: string) => `Empieza por «${letter}»`,
     cost: (sparks: number) => `${formatSparks(sparks)} ✨`,
     listen: (word: string) => `Escuchar «${word}»`,
+    listenNewWord: (word: string) => `Escuchar «${word}» (palabra nueva)`,
     hintNotEnough: 'No tienes chispas suficientes.',
     hintNotAllowed: 'Pista no disponible.',
     retry: 'Casi. Revisa la ortografía: te queda un intento.',
@@ -82,7 +83,7 @@ const TEXT_ES = {
     count: (cards: number) => `${cards} ${cards === 1 ? 'carta' : 'cartas'}`,
     empty: 'Aún no tienes cartas. Elige un álbum arriba para empezar.',
     level: (level: number) => `Nv ${level}`,
-    ready: 'Lista',
+    ready: 'Disponible',
     dueIn: (time: string) => `En ${time}`,
     production: (value: string) => `${value} ✨/s`,
     status: {
@@ -187,6 +188,8 @@ const TEXT_ES = {
   notices: {
     invalidSave: 'No se pudo leer la partida guardada. Se ha empezado una nueva.',
     versionMismatch: 'La partida guardada es de otra versión. Se ha empezado una nueva.',
+    storageBlocked:
+      'Tu navegador bloquea el guardado local. Puedes jugar, pero el progreso se perderá al cerrar o recargar la pestaña.',
     dismiss: 'Cerrar aviso',
   },
   languagePicker: {
@@ -249,6 +252,7 @@ const TEXT_EN: UiText = {
     firstLetterHint: (letter: string) => `Starts with “${letter}”`,
     cost: (sparks: number) => `${formatSparks(sparks)} ✨`,
     listen: (word: string) => `Listen to “${word}”`,
+    listenNewWord: (word: string) => `Listen to “${word}” (new word)`,
     hintNotEnough: 'You do not have enough sparks.',
     hintNotAllowed: 'Hint not available.',
     retry: 'Almost. Check the spelling: you have one try left.',
@@ -387,6 +391,8 @@ const TEXT_EN: UiText = {
   notices: {
     invalidSave: 'The saved game could not be read. A new one has been started.',
     versionMismatch: 'The saved game is from another version. A new one has been started.',
+    storageBlocked:
+      'Your browser is blocking local storage. You can play, but progress will be lost when you close or reload the tab.',
     dismiss: 'Close notice',
   },
   languagePicker: {
