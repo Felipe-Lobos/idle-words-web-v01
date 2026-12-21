@@ -2,6 +2,7 @@ import { ALBUMS, albumName } from '../data/albums';
 import { ALL_CONCEPTS, albumConceptIds, getConcept, meaningOf } from '../data/concepts';
 import { getLanguage, languageName } from '../data/languages';
 import { albumStats, hasMedal } from '../game/cards';
+import { isOwnedIn } from '../game/state';
 import type { GameState } from '../game/types';
 import { renderCardFrame } from './card';
 import { h } from './dom';
@@ -14,7 +15,7 @@ import { TEXT } from './i18n';
 export function albumsSignature(state: GameState): string {
   const language = state.activeLanguage;
   const cards = ALL_CONCEPTS.map((concept) => {
-    const owned = state.owned.includes(concept.id);
+    const owned = isOwnedIn(state, concept.id, language);
     const progress = state.progress[concept.id]?.[language];
     return [
       concept.id,
@@ -36,7 +37,7 @@ export function createAlbumsTab(state: GameState): HTMLElement {
 
   for (const album of ALBUMS) {
     const conceptIds = albumConceptIds(album.id);
-    const stats = albumStats(state, album.id);
+    const stats = albumStats(state, album.id, language);
     const medal = hasMedal(state, album.id, language);
 
     const headerChildren: HTMLElement[] = [
@@ -65,7 +66,7 @@ export function createAlbumsTab(state: GameState): HTMLElement {
 
     const cards = conceptIds.map((conceptId) => {
       const concept = getConcept(conceptId);
-      const owned = state.owned.includes(conceptId);
+      const owned = isOwnedIn(state, conceptId, language);
       if (!owned) {
         return h(
           'div',

@@ -26,7 +26,7 @@ export const LEARNING_LANGUAGES: readonly LearningLanguage[] = [
     id: 'es',
     names: { es: 'Español', en: 'Spanish' },
     nativeName: 'Español',
-    speechLang: 'es-ES',
+    speechLang: 'es-MX',
   },
   {
     id: 'it',

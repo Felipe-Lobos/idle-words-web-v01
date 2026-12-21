@@ -15,6 +15,7 @@ import {
   useFirstLetter,
 } from './review';
 import { mulberry32 } from './rng';
+import { ownedIn, setActiveLanguage } from './state';
 import type { GameState, Level, Question, QuestionSession } from './types';
 import { makeState, MIN, own, progressOf, SEC, setCard, T0 } from './testHelpers';
 
@@ -69,7 +70,7 @@ describe('inicio y descubrimiento', () => {
     expect(getQuestion(state, T0)).toEqual({ kind: 'onboarding' });
   });
 
-  it('startWithAlbum entrega 3 cartas del álbum, en nivel 0 y sin contar para el límite diario', () => {
+  it('startWithAlbum entrega 3 cartas del álbum solo en el idioma activo, en nivel 0 y sin contar para el límite diario', () => {
     const state = makeState();
     const ids = startWithAlbum(state, 'mesa', T0, mulberry32(7));
     expect(ids).toHaveLength(3);
@@ -78,12 +79,22 @@ describe('inicio y descubrimiento', () => {
     for (const id of ids) {
       expect(albumIds).toContain(id);
       expect(progressOf(state, id, 'en')).toMatchObject({ level: 0, dueAt: T0, cracked: false, golden: false });
-      expect(progressOf(state, id, 'fr')).toMatchObject({ level: 0, dueAt: T0 });
+      expect(state.progress[id]?.fr).toBeUndefined();
     }
-    expect(state.owned).toHaveLength(3);
-    expect(state.newToday).toBe(0);
+    expect(ownedIn(state)).toHaveLength(3);
+    expect(ownedIn(state, 'fr')).toHaveLength(0);
+    expect(state.newTodayByLanguage.en).toBe(0);
     expect(state.sparks).toBe(0);
     expect(() => startWithAlbum(state, 'mesa', T0)).toThrow();
+
+    // Otro idioma de aprendizaje empieza con su propio onboarding y su propio álbum.
+    setActiveLanguage(state, 'fr');
+    expect(getQuestion(state, T0)).toEqual({ kind: 'onboarding' });
+    const frIds = startWithAlbum(state, 'casa', T0, mulberry32(8));
+    expect(frIds).toHaveLength(3);
+    expect(ownedIn(state, 'fr')).toHaveLength(3);
+    expect(ownedIn(state, 'en')).toEqual(ids);
+    expect(state.newTodayByLanguage.fr).toBe(0);
   });
 
   it('palabra nueva: "Entendido" pasa a nivel 1 y vuelve a los 3 segundos', () => {
@@ -151,7 +162,7 @@ describe('selección de pregunta', () => {
     const state = makeState();
     own(state, 'cama');
     setCard(state, 'cama', { level: 1, dueAt: T0 - SEC });
-    state.pendingOffer = ['perro', 'gato', 'vaca'];
+    state.pendingOfferByLanguage.en = ['perro', 'gato', 'vaca'];
     expect(getQuestion(state, T0)).toEqual({ kind: 'offer', concepts: ['perro', 'gato', 'vaca'] });
   });
 });

@@ -2,6 +2,7 @@ import { getConcept, meaningOf } from '../data/concepts';
 import { isExchangeEligible, isGoldenEligible, sortOwnedByReadiness } from '../game/cards';
 import { CONFIG } from '../game/config';
 import { conceptProductionPerSecond, dustFactor } from '../game/economy';
+import { ownedIn } from '../game/state';
 import type { ConceptId, GameState, LanguageId } from '../game/types';
 import { dustVeilOpacity, renderCardFrame } from './card';
 import { h } from './dom';
@@ -92,7 +93,7 @@ export function createListTab(view: ListTabView, handlers: ListTabHandlers): Lis
   const { state } = view;
   const language = state.activeLanguage;
   const updaters: Array<(now: number) => void> = [];
-  const ownedCount = state.owned.length;
+  const ownedCount = ownedIn(state, language).length;
 
   const element = h('section', {
     class: 'tab-panel list-tab',

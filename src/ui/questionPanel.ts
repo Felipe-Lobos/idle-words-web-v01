@@ -417,10 +417,9 @@ export interface FeedbackPanelOptions {
   nativeLanguage?: NativeLanguageId;
 }
 
-/** Panel breve tras responder; se sustituye solo cuando termina la pausa. */
+/** Panel tras responder; permanece visible hasta que el jugador pulsa Siguiente. */
 export function createFeedbackPanel(
   result: AnsweredResult,
-  pauseMs: number,
   options: FeedbackPanelOptions = {},
 ): HTMLElement {
   const concept = getConcept(result.correctConceptId);
@@ -505,7 +504,7 @@ export function createFeedbackPanel(
     );
   }
 
-  const panel = h(
+  return h(
     'div',
     {
       class: `panel-body panel-body--feedback feedback ${
@@ -516,9 +515,6 @@ export function createFeedbackPanel(
     [
       summary,
       ...(actions.length > 0 ? [h('div', { class: 'feedback__actions' }, actions)] : []),
-      h('div', { class: 'feedback__timer', attrs: { 'aria-hidden': 'true' } }),
     ],
   );
-  panel.style.setProperty('--feedback-ms', `${pauseMs}ms`);
-  return panel;
 }

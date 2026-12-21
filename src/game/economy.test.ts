@@ -195,18 +195,20 @@ describe('cambio de día y herramientas de prueba', () => {
     expect(localDayKey(new Date(2026, 11, 31, 23, 59, 59).getTime())).toBe('2026-12-31');
   });
 
-  it('reinicia newToday al cambiar la fecha local', () => {
+  it('reinicia newTodayByLanguage al cambiar la fecha local', () => {
     const state = makeState();
     own(state, 'cama');
-    state.newToday = 3;
+    state.newTodayByLanguage.en = 3;
+    state.newTodayByLanguage.fr = 2;
     setCard(state, 'cama', { level: 5, dueAt: T0 + DAY }, 'en');
     // 14 h después: mismo día (23:00).
     advanceTo(state, T0 + 14 * 60 * 60 * 1000);
-    expect(state.newToday).toBe(3);
+    expect(state.newTodayByLanguage.en).toBe(3);
     expect(state.dayKey).toBe('2026-01-05');
     // 15 h después: medianoche del día siguiente.
     advanceTo(state, T0 + 15 * 60 * 60 * 1000);
-    expect(state.newToday).toBe(0);
+    expect(state.newTodayByLanguage.en).toBe(0);
+    expect(state.newTodayByLanguage.fr).toBe(0);
     expect(state.dayKey).toBe('2026-01-06');
   });
 
@@ -217,9 +219,9 @@ describe('cambio de día y herramientas de prueba', () => {
     state.sparks = 999;
     state.activeLanguage = 'fr';
     state.dailyLimit = 10;
-    state.newToday = 4;
+    state.newTodayByLanguage.fr = 4;
     state.shopAlbum = 'casa';
-    state.pendingOffer = ['gato', 'vaca', 'pez'];
+    state.pendingOfferByLanguage.fr = ['gato', 'vaca', 'pez'];
     state.upgrades = { production: 2, dust: 1 };
     state.stats = { choices: 1, packs: 2, exchanges: 3 };
     setSound(state, false);
@@ -231,7 +233,8 @@ describe('cambio de día y herramientas de prueba', () => {
     // Conserva el idioma nativo y el idioma activo (si sigue siendo válido); reinicia el resto.
     expect(state).toEqual({ ...createInitialState(later), activeLanguage: 'fr' });
     expect(state.nativeLanguage).toBe('es');
-    expect(state.owned).toEqual([]);
+    expect(Object.values(state.ownedByLanguage)).toEqual([[], [], [], [], [], []]);
+    expect(Object.values(state.newTodayByLanguage)).toEqual([0, 0, 0, 0, 0, 0]);
     expect(state.progress).toEqual({});
     expect(state.sparks).toBe(0);
     expect(state.activeLanguage).toBe('fr');
@@ -245,14 +248,14 @@ describe('cambio de día y herramientas de prueba', () => {
     own(state, 'cama');
     setCard(state, 'cama', { level: 5, dueAt: T0 + 3 * DAY }, 'en');
     setCard(state, 'cama', { level: 5, dueAt: T0 + 3 * DAY }, 'fr');
-    state.newToday = 4;
+    state.newTodayByLanguage.en = 4;
     const wallNow = T0;
 
     const result = advanceDebugDay(state, wallNow);
     expect(state.debug.timeOffsetMs).toBe(DAY);
     expect(gameNow(state, wallNow)).toBe(T0 + DAY);
     expect(state.lastUpdate).toBe(T0 + DAY);
-    expect(state.newToday).toBe(0);
+    expect(Object.values(state.newTodayByLanguage)).toEqual([0, 0, 0, 0, 0, 0]);
     expect(state.dayKey).toBe('2026-01-06');
     // 0,06 ✨/s × 24 h supera el precio de una palabra (25 ✨).
     expect(result.passiveGained).toBe(25);
@@ -301,10 +304,10 @@ describe('repasos pendientes y mejoras', () => {
       sparks: 0,
       activeLanguage: 'en',
       dailyLimit: 5,
-      newToday: 0,
+      newTodayByLanguage: { en: 0, fr: 0, es: 0, it: 0, ja: 0, pt: 0 },
       dayKey: '2026-01-05',
-      owned: [],
-      pendingOffer: null,
+      ownedByLanguage: { en: [], fr: [], es: [], it: [], ja: [], pt: [] },
+      pendingOfferByLanguage: { en: null, fr: null, es: null, it: null, ja: null, pt: null },
       upgrades: { production: 0, dust: 0 },
       lastUpdate: T0,
       stats: { choices: 0, packs: 0, exchanges: 0 },

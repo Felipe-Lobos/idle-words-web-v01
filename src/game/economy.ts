@@ -29,14 +29,10 @@ export function productionPerSecond(state: GameState, now: number): number {
     1 + CONFIG.production.upgradeBonusPerLevel * state.upgrades.production;
   let total = 0;
 
-  for (const conceptId of state.owned) {
-    const concept = getConcept(conceptId);
-    const perConceptProgress = state.progress[conceptId];
-    if (!perConceptProgress) {
-      continue;
-    }
-    for (const language of LEARNING_LANGUAGE_IDS) {
-      const progress = perConceptProgress[language];
+  for (const language of LEARNING_LANGUAGE_IDS) {
+    for (const conceptId of state.ownedByLanguage[language]) {
+      const concept = getConcept(conceptId);
+      const progress = state.progress[conceptId]?.[language];
       if (!progress || progress.level === 0) {
         continue;
       }
@@ -79,9 +75,9 @@ export function conceptProductionPerSecond(
   );
 }
 
-/** Precio base de una palabra: 25 × 1,08^(obtenidas − 3), redondeado, nunca menos de 25. */
+/** Precio base de una palabra en el idioma activo: 25 × 1,08^(obtenidas − 3), redondeado, nunca menos de 25. */
 export function basePrice(state: GameState): number {
-  const ownedCount = state.owned.length;
+  const ownedCount = state.ownedByLanguage[state.activeLanguage].length;
   const raw =
     CONFIG.economy.basePrice *
     CONFIG.economy.priceGrowth ** (ownedCount - CONFIG.economy.priceBaseOwned);
@@ -100,7 +96,7 @@ export function pendingReviews(
   language: LanguageId = state.activeLanguage,
 ): number {
   let count = 0;
-  for (const conceptId of state.owned) {
+  for (const conceptId of state.ownedByLanguage[language]) {
     const progress = state.progress[conceptId]?.[language];
     if (progress && progress.level >= 1 && progress.dueAt <= now) {
       count += 1;

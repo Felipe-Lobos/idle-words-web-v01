@@ -12,7 +12,14 @@ import {
   submitAnswer,
 } from '../src/game/review';
 import { buyChoiceOffer, buyPack, unownedInScope } from '../src/game/shop';
-import { advanceTo, createInitialState, setDailyLimit } from '../src/game/state';
+import {
+  advanceTo,
+  createInitialState,
+  newTodayIn,
+  ownedIn,
+  pendingOfferIn,
+  setDailyLimit,
+} from '../src/game/state';
 import type { AlbumId, GameState } from '../src/game/types';
 
 /**
@@ -54,8 +61,9 @@ function autoPurchase(state: GameState, now: number, rng: Rng): number {
   while (progressed) {
     progressed = false;
 
-    if (state.pendingOffer) {
-      const chosen = pickRandom(state.pendingOffer, rng);
+    const pendingOffer = pendingOfferIn(state);
+    if (pendingOffer) {
+      const chosen = pickRandom(pendingOffer, rng);
       if (pickOffer(state, chosen, now).ok) {
         now += PURCHASE_THINK_MS;
         progressed = true;
@@ -65,7 +73,7 @@ function autoPurchase(state: GameState, now: number, rng: Rng): number {
 
     const remaining = unownedInScope(state).length;
     if (
-      state.newToday + CONFIG.shop.packSize <= state.dailyLimit &&
+      newTodayIn(state) + CONFIG.shop.packSize <= state.dailyLimit &&
       remaining >= CONFIG.shop.packSize &&
       state.sparks >= packPrice(state) &&
       buyPack(state, now, rng).ok
@@ -110,7 +118,7 @@ function simulate(): void {
     tick(state, dayStart, totals);
     now = Math.max(now, dayStart);
 
-    if (state.owned.length === 0) {
+    if (ownedIn(state).length === 0) {
       startWithAlbum(state, initialAlbum, now, rng);
     }
 
@@ -193,11 +201,11 @@ function simulate(): void {
 
     reports.push({
       day,
-      owned: state.owned.length,
+      owned: ownedIn(state).length,
       production: productionPerSecond(state, now),
       sparks: state.sparks,
       price: basePrice(state),
-      newToday: state.newToday,
+      newToday: newTodayIn(state),
       answerSparks: totals.answerSparks - dayAnswerStart,
       passiveSparks: totals.passiveSparks - dayPassiveStart,
     });
@@ -224,7 +232,7 @@ function printReport(
   dailyLimit: number,
 ): void {
   const fmt = (value: number, decimals = 0) =>
-    value.toLocaleString('es-ES', {
+    value.toLocaleString('es-MX', {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
     });

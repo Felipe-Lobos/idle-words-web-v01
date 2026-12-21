@@ -117,10 +117,10 @@ export const ALL_CONCEPTS: readonly Concept[] = [
     pt: w('o chuveiro', 1),
     ja: w('shawā', 2, { ttsText: 'シャワー', accept: ['shawa', 'shawaa'] }),
   }),
-  concept('banera', '🛁', 'bañera', 'bathtub', false, ['casa', 'bano'], {
+  concept('banera', '🛁', 'tina', 'bathtub', false, ['casa', 'bano'], {
     en: w('bathtub', 2),
     fr: w('la baignoire', 3),
-    es: w('la bañera', 2),
+    es: w('la tina', 2),
     it: w('la vasca da bagno', 3),
     pt: w('a banheira', 2),
     ja: w('basutabu', 3, { ttsText: 'バスタブ' }),
@@ -202,18 +202,18 @@ export const ALL_CONCEPTS: readonly Concept[] = [
     pt: w('o hotel', 1),
     ja: w('hoteru', 1, { ttsText: 'ホテル' }),
   }),
-  concept('boleto', '🎫', 'billete', 'ticket', false, ['viaje'], {
+  concept('boleto', '🎫', 'boleto', 'ticket', false, ['viaje'], {
     en: w('ticket', 1),
     fr: w('le billet', 2),
-    es: w('el billete', 1),
+    es: w('el boleto', 1),
     it: w('il biglietto', 2),
     pt: w('a passagem', 2),
     ja: w('kippu', 2, { ttsText: 'きっぷ' }),
   }),
-  concept('auto', '🚗', 'coche', 'car', false, ['viaje'], {
+  concept('auto', '🚗', 'auto', 'car', false, ['viaje'], {
     en: w('car', 1),
     fr: w('la voiture', 2),
-    es: w('el coche', 1),
+    es: w('el auto', 1),
     it: w("l'auto", 1),
     pt: w('o carro', 1),
     ja: w('kuruma', 1, { ttsText: 'くるま' }),
@@ -432,10 +432,10 @@ export const ALL_CONCEPTS: readonly Concept[] = [
       accept: ['toiretto peepaa'],
     }),
   }),
-  concept('grifo', '🚰', 'grifo', 'faucet', false, ['bano', 'cocina', 'casa'], {
+  concept('grifo', '🚰', 'llave del agua', 'faucet', false, ['bano', 'cocina', 'casa'], {
     en: w('faucet', 2),
     fr: w('le robinet', 2),
-    es: w('el grifo', 2),
+    es: w('la llave del agua', 2),
     it: w('il rubinetto', 2),
     pt: w('a torneira', 2),
     ja: w('jaguchi', 2, { ttsText: 'じゃぐち' }),
@@ -621,10 +621,10 @@ export const ALL_CONCEPTS: readonly Concept[] = [
     pt: w('a escola', 1),
     ja: w('gakkō', 2, { ttsText: 'がっこう', accept: ['gakkou'] }),
   }),
-  concept('deberes', '📝', 'deberes', 'homework', false, ['escuela'], {
+  concept('deberes', '📝', 'tarea', 'homework', false, ['escuela'], {
     en: w('homework', 2),
     fr: w('les devoirs', 2),
-    es: w('los deberes', 2),
+    es: w('la tarea', 2),
     it: w('i compiti', 2),
     pt: w('a lição de casa', 2),
     ja: w('shukudai', 2, { ttsText: 'しゅくだい' }),
@@ -637,10 +637,10 @@ export const ALL_CONCEPTS: readonly Concept[] = [
     pt: w('o caderno', 1),
     ja: w('nōto', 2, { ttsText: 'ノート', accept: ['nooto'] }),
   }),
-  concept('ordenador', '💻', 'ordenador', 'computer', false, ['escuela', 'ocio'], {
+  concept('ordenador', '💻', 'computadora', 'computer', false, ['escuela', 'ocio'], {
     en: w('computer', 2),
     fr: w("l'ordinateur", 2),
-    es: w('el ordenador', 2),
+    es: w('la computadora', 2),
     it: w('il computer', 2),
     pt: w('o computador', 2),
     ja: w('konpyūtā', 3, {

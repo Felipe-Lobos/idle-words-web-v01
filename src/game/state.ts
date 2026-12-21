@@ -19,6 +19,14 @@ import type {
 
 const DAY_MS = CONFIG.time.msPerDay;
 
+function emptyByLanguage<T>(create: () => T): Record<LanguageId, T> {
+  const record = {} as Record<LanguageId, T>;
+  for (const language of LEARNING_LANGUAGE_IDS) {
+    record[language] = create();
+  }
+  return record;
+}
+
 /** Fecha local en formato YYYY-MM-DD para el reinicio del límite diario. */
 export function localDayKey(timestamp: number): string {
   const date = new Date(timestamp);
@@ -38,12 +46,12 @@ export function createInitialState(
     nativeLanguage,
     activeLanguage: defaultLearningLanguage(nativeLanguage),
     dailyLimit: CONFIG.initial.dailyLimit,
-    newToday: 0,
+    newTodayByLanguage: emptyByLanguage(() => 0),
     dayKey: localDayKey(now),
-    owned: [],
+    ownedByLanguage: emptyByLanguage<ConceptId[]>(() => []),
     progress: {},
     shopAlbum: CONFIG.initial.shopAlbum,
-    pendingOffer: null,
+    pendingOfferByLanguage: emptyByLanguage<ConceptId[] | null>(() => null),
     upgrades: { production: 0, dust: 0 },
     lastUpdate: now,
     stats: { choices: 0, packs: 0, exchanges: 0 },
@@ -52,11 +60,45 @@ export function createInitialState(
   };
 }
 
+/** Cartas desbloqueadas en un idioma (por defecto, el activo). */
+export function ownedIn(
+  state: GameState,
+  language: LanguageId = state.activeLanguage,
+): ConceptId[] {
+  return state.ownedByLanguage[language];
+}
+
+export function isOwnedIn(
+  state: GameState,
+  conceptId: ConceptId,
+  language: LanguageId = state.activeLanguage,
+): boolean {
+  return state.ownedByLanguage[language].includes(conceptId);
+}
+
+/** Oferta pendiente en un idioma (por defecto, el activo). */
+export function pendingOfferIn(
+  state: GameState,
+  language: LanguageId = state.activeLanguage,
+): ConceptId[] | null {
+  return state.pendingOfferByLanguage[language];
+}
+
+/** Cartas nuevas obtenidas hoy en un idioma (por defecto, el activo). */
+export function newTodayIn(
+  state: GameState,
+  language: LanguageId = state.activeLanguage,
+): number {
+  return state.newTodayByLanguage[language];
+}
+
 function rolloverDay(state: GameState, now: number): void {
   const today = localDayKey(now);
   if (state.dayKey !== today) {
     state.dayKey = today;
-    state.newToday = 0;
+    for (const language of LEARNING_LANGUAGE_IDS) {
+      state.newTodayByLanguage[language] = 0;
+    }
   }
 }
 
@@ -84,17 +126,26 @@ function createFreshProgress(now: number): Progress {
   return { level: 0, dueAt: now, cracked: false, golden: false, streakLevel5: 0 };
 }
 
-/** Añade una carta al jugador (nivel 0 en todos los idiomas). Devuelve false si ya la tenía. */
-export function grantConcept(state: GameState, conceptId: ConceptId, now: number): boolean {
-  if (state.owned.includes(conceptId)) {
+/** Añade una carta a la colección de un idioma (nivel 0 en ese idioma). Devuelve false si ya la tenía. */
+export function grantConcept(
+  state: GameState,
+  conceptId: ConceptId,
+  now: number,
+  language: LanguageId = state.activeLanguage,
+): boolean {
+  const owned = state.ownedByLanguage[language];
+  if (owned.includes(conceptId)) {
     return false;
   }
-  state.owned.push(conceptId);
-  const progressByLanguage = {} as Record<LanguageId, Progress>;
-  for (const language of LEARNING_LANGUAGE_IDS) {
-    progressByLanguage[language] = createFreshProgress(now);
+  owned.push(conceptId);
+  const progressByLanguage = state.progress[conceptId];
+  if (progressByLanguage) {
+    if (!progressByLanguage[language]) {
+      progressByLanguage[language] = createFreshProgress(now);
+    }
+  } else {
+    state.progress[conceptId] = { [language]: createFreshProgress(now) };
   }
-  state.progress[conceptId] = progressByLanguage;
   return true;
 }
 

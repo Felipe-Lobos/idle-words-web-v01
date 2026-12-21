@@ -11,13 +11,13 @@ import {
   pickOffer,
   sortOwnedByReadiness,
 } from './cards';
-import { dustFactor, packPrice, pendingReviews, productionPerSecond } from './economy';
+import { basePrice, dustFactor, packPrice, pendingReviews, productionPerSecond } from './economy';
 import { getQuestion, startQuestion, startWithAlbum, submitAnswer } from './review';
 import { mulberry32 } from './rng';
 import { buyChoiceOffer, buyPack, buyUpgrade, canBuyChoice, canBuyPack, unownedInScope } from './shop';
-import { advanceTo, setActiveLanguage, setShopAlbum } from './state';
+import { advanceTo, newTodayIn, ownedIn, pendingOfferIn, setActiveLanguage, setShopAlbum } from './state';
 import type { GameState } from './types';
-import { DAY, makeState, own, ownMany, progressOf, SEC, setCard, T0 } from './testHelpers';
+import { DAY, makeState, own, ownIn, ownMany, progressOf, SEC, setCard, T0 } from './testHelpers';
 
 function ownFirst(state: GameState, count: number): void {
   ownMany(
@@ -42,11 +42,11 @@ describe('elegir 1 de 3', () => {
     const mesaIds = albumConceptIds('mesa');
     for (const id of result.offer) {
       expect(mesaIds).toContain(id);
-      expect(state.owned).not.toContain(id);
+      expect(ownedIn(state)).not.toContain(id);
     }
     expect(state.sparks).toBe(75);
-    expect(state.pendingOffer).toEqual(result.offer);
-    expect(state.newToday).toBe(0);
+    expect(pendingOfferIn(state)).toEqual(result.offer);
+    expect(newTodayIn(state)).toBe(0);
     expect(state.stats.choices).toBe(1);
 
     expect(getQuestion(state, T0)).toEqual({ kind: 'offer', concepts: result.offer });
@@ -63,13 +63,13 @@ describe('elegir 1 de 3', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     for (const id of result.offer) {
-      expect(state.owned).not.toContain(id);
+      expect(ownedIn(state)).not.toContain(id);
       expect(ALL_CONCEPTS.some((item) => item.id === id)).toBe(true);
     }
     expect(() => setShopAlbum(state, 'inventado' as never)).toThrow();
   });
 
-  it('pickOffer añade la carta elegida (nivel 0 en los 6 idiomas) y cuenta 1 nueva hoy', () => {
+  it('pickOffer añade la carta elegida en el idioma activo (nivel 0) y cuenta 1 nueva hoy', () => {
     const state = makeState();
     ownFirst(state, 3);
     for (const { id } of ALL_CONCEPTS.slice(0, 3)) {
@@ -82,17 +82,21 @@ describe('elegir 1 de 3', () => {
     const [first, second] = bought.offer;
 
     expect(pickOffer(state, 'cama', T0)).toEqual({ ok: false, reason: 'invalid' });
-    expect(state.pendingOffer).toEqual(bought.offer);
+    expect(pendingOfferIn(state)).toEqual(bought.offer);
 
     expect(pickOffer(state, first!, T0)).toEqual({ ok: true, conceptId: first });
-    expect(state.owned).toContain(first);
+    expect(ownedIn(state)).toContain(first);
     for (const language of LEARNING_LANGUAGE_IDS) {
-      expect(progressOf(state, first!, language)).toMatchObject({ level: 0, dueAt: T0 });
+      if (language === 'en') {
+        expect(progressOf(state, first!, language)).toMatchObject({ level: 0, dueAt: T0 });
+      } else {
+        expect(state.progress[first!]?.[language]).toBeUndefined();
+      }
     }
-    expect(state.pendingOffer).toBeNull();
-    expect(state.newToday).toBe(1);
+    expect(pendingOfferIn(state)).toBeNull();
+    expect(newTodayIn(state)).toBe(1);
     expect(state.stats.choices).toBe(1);
-    expect(state.owned).not.toContain(second);
+    expect(ownedIn(state)).not.toContain(second);
     expect(getQuestion(state, T0)).toMatchObject({ kind: 'discover', conceptId: first });
   });
 });
@@ -113,16 +117,16 @@ describe('sobre de 3 al azar', () => {
     expect(result.concepts).toHaveLength(3);
     expect(new Set(result.concepts).size).toBe(3);
     for (const id of result.concepts) {
-      expect(state.owned).toContain(id);
+      expect(ownedIn(state)).toContain(id);
       expect(albumConceptIds('casa')).toContain(id);
       expect(progressOf(state, id, 'en')).toMatchObject({ level: 0, dueAt: T0 });
-      expect(progressOf(state, id, 'fr')).toMatchObject({ level: 0, dueAt: T0 });
+      expect(state.progress[id]?.fr).toBeUndefined();
     }
-    expect(state.owned).toHaveLength(6);
+    expect(ownedIn(state)).toHaveLength(6);
     expect(state.sparks).toBe(37);
-    expect(state.newToday).toBe(3);
+    expect(newTodayIn(state)).toBe(3);
     expect(state.stats.packs).toBe(1);
-    expect(state.pendingOffer).toBeNull();
+    expect(pendingOfferIn(state)).toBeNull();
   });
 });
 
@@ -132,7 +136,7 @@ describe('límite diario, bloqueo por atraso y candidatos', () => {
     ownFirst(state, 3);
     state.sparks = 10_000;
 
-    state.newToday = 4;
+    state.newTodayByLanguage.en = 4;
     expect(canBuyPack(state, T0)).toEqual({ ok: false, reason: 'daily-limit' });
     expect(canBuyChoice(state, T0)).toEqual({ ok: true });
 
@@ -140,7 +144,7 @@ describe('límite diario, bloqueo por atraso y candidatos', () => {
     expect(choice.ok).toBe(true);
     if (!choice.ok) return;
     expect(pickOffer(state, choice.offer[0]!, T0).ok).toBe(true);
-    expect(state.newToday).toBe(5);
+    expect(newTodayIn(state)).toBe(5);
     expect(canBuyChoice(state, T0)).toEqual({ ok: false, reason: 'daily-limit' });
     expect(buyChoiceOffer(state, T0)).toEqual({ ok: false, reason: 'daily-limit' });
   });
@@ -149,25 +153,25 @@ describe('límite diario, bloqueo por atraso y candidatos', () => {
     const state = makeState();
     ownFirst(state, 3);
     state.sparks = 10_000;
-    state.newToday = 3;
+    state.newTodayByLanguage.en = 3;
     expect(buyPack(state, T0)).toEqual({ ok: false, reason: 'daily-limit' });
-    state.newToday = 2;
+    state.newTodayByLanguage.en = 2;
     const result = buyPack(state, T0, mulberry32(2));
     expect(result.ok).toBe(true);
-    expect(state.newToday).toBe(5);
-    expect(state.owned).toHaveLength(6);
+    expect(newTodayIn(state)).toBe(5);
+    expect(ownedIn(state)).toHaveLength(6);
   });
 
   it('al cambiar de fecha se reinicia el contador de nuevas hoy', () => {
     const state = makeState();
     ownFirst(state, 3);
     state.sparks = 10_000;
-    state.newToday = 5;
+    state.newTodayByLanguage.en = 5;
     expect(buyChoiceOffer(state, T0)).toEqual({ ok: false, reason: 'daily-limit' });
 
     const nextDay = T0 + DAY;
     advanceTo(state, nextDay);
-    expect(state.newToday).toBe(0);
+    expect(newTodayIn(state)).toBe(0);
     const result = buyChoiceOffer(state, nextDay, mulberry32(1));
     expect(result.ok).toBe(true);
   });
@@ -204,7 +208,7 @@ describe('límite diario, bloqueo por atraso y candidatos', () => {
     state.sparks = 62;
     expect(buyPack(state, T0)).toEqual({ ok: false, reason: 'not-enough-sparks' });
     expect(state.sparks).toBe(62);
-    expect(state.owned).toHaveLength(3);
+    expect(ownedIn(state)).toHaveLength(3);
   });
 
   it('exige al menos 3 cartas sin tener en el ámbito elegido', () => {
@@ -234,13 +238,13 @@ describe('cambio 2 por 1', () => {
   it('reemplaza dos cartas de nivel 0/1 por una al azar sin tener, sin contar para el límite diario', () => {
     const state = makeState();
     ownMany(state, ['cama', 'puerta', 'silla', 'pan']);
-    state.newToday = 5;
+    state.newTodayByLanguage.en = 5;
     state.sparks = 0;
     setCard(state, 'cama', { level: 0 }, 'en');
     setCard(state, 'puerta', { level: 1 }, 'en');
     setCard(state, 'silla', { level: 2 }, 'en');
     setCard(state, 'pan', { level: 0 }, 'en');
-    setCard(state, 'cama', { level: 4 }, 'fr'); // progreso en otro idioma que debe perderse
+    setCard(state, 'cama', { level: 4 }, 'fr'); // progreso en otro idioma que no debe tocarse
 
     expect(isExchangeEligible(state, 'cama')).toBe(true);
     expect(isExchangeEligible(state, 'puerta')).toBe(true);
@@ -250,16 +254,20 @@ describe('cambio 2 por 1', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.removed).toEqual(['cama', 'puerta']);
-    expect(state.owned).not.toContain('cama');
-    expect(state.owned).not.toContain('puerta');
-    expect(state.progress['cama']).toBeUndefined();
-    expect(state.progress['puerta']).toBeUndefined();
-    expect(state.owned).toContain(result.gained);
+    expect(ownedIn(state)).not.toContain('cama');
+    expect(ownedIn(state)).not.toContain('puerta');
+    expect(ownedIn(state, 'fr')).toContain('cama');
+    expect(ownedIn(state, 'fr')).toContain('puerta');
+    expect(state.progress['cama']?.en).toBeUndefined();
+    expect(state.progress['puerta']?.en).toBeUndefined();
+    expect(state.progress['cama']?.fr).toMatchObject({ level: 4 });
+    expect(ownedIn(state)).toContain(result.gained);
     expect(['silla', 'pan']).not.toContain(result.gained);
     expect(progressOf(state, result.gained, 'en')).toMatchObject({ level: 0, dueAt: T0 });
-    expect(progressOf(state, result.gained, 'fr')).toMatchObject({ level: 0, dueAt: T0 });
-    expect(state.owned).toHaveLength(3);
-    expect(state.newToday).toBe(5);
+    expect(state.progress[result.gained]?.fr).toBeUndefined();
+    expect(ownedIn(state)).toHaveLength(3);
+    expect(ownedIn(state, 'fr')).toHaveLength(4);
+    expect(newTodayIn(state)).toBe(5);
     expect(state.stats.exchanges).toBe(1);
   });
 
@@ -273,7 +281,7 @@ describe('cambio 2 por 1', () => {
     expect(exchangeCards(state, ['cama', 'silla'], T0)).toEqual({ ok: false, reason: 'invalid' });
     expect(exchangeCards(state, ['cama', 'cama'], T0)).toEqual({ ok: false, reason: 'invalid' });
     expect(exchangeCards(state, ['cama', 'pan'], T0)).toEqual({ ok: false, reason: 'invalid' });
-    expect(state.owned).toHaveLength(3);
+    expect(ownedIn(state)).toHaveLength(3);
     expect(state.stats.exchanges).toBe(0);
 
     const full = makeState();
@@ -282,7 +290,7 @@ describe('cambio 2 por 1', () => {
       ok: false,
       reason: 'not-enough-cards',
     });
-    expect(full.owned).toHaveLength(100);
+    expect(ownedIn(full)).toHaveLength(100);
   });
 
   it('no está bloqueado por el atraso de repasos', () => {
@@ -374,6 +382,17 @@ describe('álbumes y medallas', () => {
     expect(albumStats(partial, 'mesa')).toEqual({ total: mesa.length, owned: 5 });
     expect(hasMedal(partial, 'mesa', 'en')).toBe(false);
 
+    const otherLanguage = makeState();
+    for (const id of mesa) {
+      ownIn(otherLanguage, id, 'en');
+    }
+    expect(albumStats(otherLanguage, 'mesa', 'en')).toEqual({
+      total: mesa.length,
+      owned: mesa.length,
+    });
+    expect(albumStats(otherLanguage, 'mesa', 'fr')).toEqual({ total: mesa.length, owned: 0 });
+    expect(hasMedal(otherLanguage, 'mesa', 'fr')).toBe(false);
+
     const overview = albumOverview(state, 'en');
     expect(overview).toHaveLength(12);
     expect(overview.find((item) => item.albumId === 'mesa')).toEqual({
@@ -387,7 +406,7 @@ describe('álbumes y medallas', () => {
   it('una palabra en varios álbumes cuenta como una sola carta', () => {
     const state = makeState();
     own(state, 'agua'); // cocina, viaje, baño y playa
-    expect(state.owned).toHaveLength(1);
+    expect(ownedIn(state)).toHaveLength(1);
     expect(albumStats(state, 'cocina')).toEqual({ total: 9, owned: 1 });
     expect(albumStats(state, 'viaje')).toEqual({ total: 13, owned: 1 });
     expect(albumStats(state, 'bano')).toEqual({ total: 14, owned: 1 });
@@ -405,19 +424,30 @@ describe('álbumes y medallas', () => {
 });
 
 describe('idiomas: recursos compartidos y progreso independiente', () => {
-  it('las chispas y las cartas se comparten, pero los niveles y la dorada son por idioma', () => {
+  it('las chispas y las mejoras se comparten, pero cada idioma desbloquea y progresa sus cartas aparte', () => {
     const state = makeState();
     const ids = startWithAlbum(state, 'mesa', T0, mulberry32(9));
     const target = ids[0]!;
+    expect(ownedIn(state, 'en')).toEqual(ids);
+    expect(ownedIn(state, 'fr')).toEqual([]);
+
+    setActiveLanguage(state, 'fr');
+    expect(getQuestion(state, T0)).toEqual({ kind: 'onboarding' });
+    for (const id of ids) {
+      ownIn(state, id, 'fr', T0);
+    }
+    expect(ownedIn(state, 'fr')).toEqual(ids);
+
     state.sparks = 100;
-    setCard(state, target, { level: 1, dueAt: T0 }, 'fr');
     setCard(state, target, { level: 1, dueAt: T0 }, 'en');
+    setCard(state, target, { level: 1, dueAt: T0 }, 'fr');
     // Las otras dos cartas quedan no disponibles para aislar la pregunta.
     for (const id of ids.slice(1)) {
       setCard(state, id, { level: 1, dueAt: T0 + DAY }, 'en');
       setCard(state, id, { level: 1, dueAt: T0 + DAY }, 'fr');
     }
 
+    setActiveLanguage(state, 'en');
     const enSession = startQuestion(state, T0, mulberry32(1));
     if (enSession.question.kind !== 'chooseWord') throw new Error('expected chooseWord');
     const enResult = submitAnswer(
@@ -433,7 +463,7 @@ describe('idiomas: recursos compartidos y progreso independiente', () => {
     expect(state.sparks).toBe(100 + enResult.sparksEarned);
 
     setActiveLanguage(state, 'fr');
-    expect(state.owned).toEqual(ids);
+    expect(ownedIn(state)).toEqual(ids);
     setCard(state, target, { dueAt: T0 }, 'fr');
     const frSession = startQuestion(state, T0, mulberry32(2));
     if (frSession.question.kind !== 'chooseWord') throw new Error('expected chooseWord');
@@ -451,5 +481,35 @@ describe('idiomas: recursos compartidos y progreso independiente', () => {
     expect(buyGolden(state, target, T0).ok).toBe(true);
     expect(progressOf(state, target, 'en').golden).toBe(true);
     expect(progressOf(state, target, 'fr').golden).toBe(false);
+  });
+
+  it('cada idioma tiene su propio límite diario, oferta pendiente y precio base', () => {
+    const state = makeState();
+    for (const item of ALL_CONCEPTS.slice(0, 10)) {
+      ownIn(state, item.id, 'en');
+    }
+    state.sparks = 10_000;
+    state.newTodayByLanguage.en = 5;
+    expect(canBuyChoice(state, T0)).toEqual({ ok: false, reason: 'daily-limit' });
+    expect(basePrice(state)).toBe(43);
+
+    setActiveLanguage(state, 'fr');
+    expect(newTodayIn(state)).toBe(0);
+    expect(ownedIn(state)).toHaveLength(0);
+    expect(basePrice(state)).toBe(25);
+    expect(canBuyChoice(state, T0)).toEqual({ ok: true });
+
+    setActiveLanguage(state, 'ja');
+    expect(ownedIn(state)).toHaveLength(0);
+    expect(basePrice(state)).toBe(25);
+    expect(canBuyChoice(state, T0)).toEqual({ ok: true });
+
+    const offer = buyChoiceOffer(state, T0, mulberry32(3));
+    expect(offer.ok).toBe(true);
+    if (!offer.ok) return;
+    expect(pendingOfferIn(state)).toEqual(offer.offer);
+    setActiveLanguage(state, 'fr');
+    expect(pendingOfferIn(state)).toBeNull();
+    expect(canBuyChoice(state, T0)).toEqual({ ok: true });
   });
 });

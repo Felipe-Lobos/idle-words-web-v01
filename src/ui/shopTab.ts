@@ -2,6 +2,7 @@ import { ALBUMS, ALBUM_BY_ID, albumName, isAlbumId } from '../data/albums';
 import { CONFIG } from '../game/config';
 import { basePrice, packPrice, upgradeCost } from '../game/economy';
 import { canBuyChoice, canBuyPack, unownedInScope } from '../game/shop';
+import { ownedIn, newTodayIn, pendingOfferIn } from '../game/state';
 import type { FailureReason, GameState, ShopAlbumId, UpgradeKind } from '../game/types';
 import { h } from './dom';
 import { TEXT } from './i18n';
@@ -55,11 +56,11 @@ export function shopSignature(view: ShopTabView): string {
     state.activeLanguage,
     state.nativeLanguage,
     state.shopAlbum,
-    state.owned.length,
+    ownedIn(state).length,
     unownedInScope(state).length,
-    state.newToday,
+    newTodayIn(state),
     state.dailyLimit,
-    state.pendingOffer !== null,
+    pendingOfferIn(state) !== null,
     choicePrice,
     packCost,
     state.sparks >= choicePrice,
@@ -176,6 +177,8 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
   const packCost = packPrice(state);
   const choiceCheck = canBuyChoice(state, now, choicePrice);
   const packCheck = canBuyPack(state, now, packCost);
+  const newToday = newTodayIn(state);
+  const pendingOffer = pendingOfferIn(state);
 
   const scopeRemaining = unownedInScope(state).length;
   const scopeText =
@@ -221,7 +224,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
 
   const info = h('p', {
     class: 'shop-info',
-    text: TEXT.shop.info(state.newToday, state.dailyLimit, scopeRemaining, scopeText),
+    text: TEXT.shop.info(newToday, state.dailyLimit, scopeRemaining, scopeText),
   });
 
   const children: HTMLElement[] = [
@@ -236,7 +239,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
     info,
   ];
 
-  if (state.pendingOffer) {
+  if (pendingOffer) {
     children.push(
       h('p', { class: 'shop-note', text: TEXT.shop.offerPending, attrs: { role: 'status' } }),
     );
@@ -258,7 +261,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
     if (
       reason &&
       SHARED_REASONS.has(reason) &&
-      !(reason === 'pending-offer' && state.pendingOffer) &&
+      !(reason === 'pending-offer' && pendingOffer) &&
       !sharedReasons.includes(reason)
     ) {
       sharedReasons.push(reason);

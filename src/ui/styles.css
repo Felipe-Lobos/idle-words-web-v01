@@ -942,22 +942,6 @@ button:disabled {
   margin-top: 0;
 }
 
-.feedback__timer {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 4px;
-  background: var(--accent);
-  opacity: 0.55;
-  transform-origin: left center;
-  animation: drain var(--feedback-ms, 1s) linear forwards;
-}
-
-.feedback.is-paused .feedback__timer {
-  animation-play-state: paused;
-}
-
 /* ---------- Cuenta regresiva ---------- */
 .countdown__time {
   margin-top: 4px;
@@ -1894,15 +1878,6 @@ button:disabled {
   }
 }
 
-@keyframes drain {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
-
 @media (min-width: 760px) {
   .list {
     display: grid;
@@ -1940,10 +1915,5 @@ button:disabled {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
-  }
-
-  .feedback__timer {
-    animation: none;
-    opacity: 0.35;
   }
 }

@@ -131,18 +131,20 @@ function questionForLevel(
  * a igual prioridad, la que lleva más tiempo esperando (dueAt más antiguo).
  */
 export function getQuestion(state: GameState, now: number, rng: Rng = defaultRng): Question {
-  if (state.pendingOffer) {
-    return { kind: 'offer', concepts: [...state.pendingOffer] };
+  const language = state.activeLanguage;
+  const pendingOffer = state.pendingOfferByLanguage[language];
+  if (pendingOffer) {
+    return { kind: 'offer', concepts: [...pendingOffer] };
   }
-  if (state.owned.length === 0) {
+  const owned = state.ownedByLanguage[language];
+  if (owned.length === 0) {
     return { kind: 'onboarding' };
   }
 
-  const language = state.activeLanguage;
   let chosen: { id: ConceptId; progress: Progress; priority: number } | null = null;
   let nextAt = Number.POSITIVE_INFINITY;
 
-  for (const conceptId of state.owned) {
+  for (const conceptId of owned) {
     const progress = state.progress[conceptId]?.[language];
     if (!progress) {
       continue;
@@ -190,7 +192,7 @@ export function startQuestion(state: GameState, now: number, rng: Rng = defaultR
   };
 }
 
-/** Empieza la partida: recibe 3 cartas del álbum elegido. No cuenta para el límite diario. */
+/** Empieza la partida en un idioma: recibe 3 cartas del álbum elegido. No cuenta para el límite diario. */
 export function startWithAlbum(
   state: GameState,
   albumId: AlbumId,
@@ -198,13 +200,14 @@ export function startWithAlbum(
   rng: Rng = defaultRng,
 ): ConceptId[] {
   advanceTo(state, now);
-  if (state.owned.length > 0) {
-    throw new Error('Onboarding already completed');
+  const language = state.activeLanguage;
+  if (state.ownedByLanguage[language].length > 0) {
+    throw new Error('Onboarding already completed for this language');
   }
   const albumConcepts = albumConceptIds(albumId);
   const initialIds = sample(albumConcepts, CONFIG.initial.startingCards, rng);
   for (const conceptId of initialIds) {
-    grantConcept(state, conceptId, now);
+    grantConcept(state, conceptId, now, language);
   }
   return initialIds;
 }

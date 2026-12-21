@@ -12,8 +12,8 @@ const TEXT_ES = {
     nativeShort: 'Interfaz',
     languageLabel: 'Idioma de aprendizaje',
     languageShort: 'Aprender',
-    soundOnTitle: 'Sonido activado. Pulsa para silenciar.',
-    soundOffTitle: 'Sonido silenciado. Pulsa para activar.',
+    soundOnTitle: 'Sonido activado. Presiona para silenciar.',
+    soundOffTitle: 'Sonido silenciado. Presiona para activar.',
     themeLabel: 'Tema',
     themeToDark: 'Cambiar a tema oscuro',
     themeToLight: 'Cambiar a tema claro',
@@ -74,7 +74,7 @@ const TEXT_ES = {
     repairedCrack: 'Se reparó la grieta.',
     cracked: 'La carta queda agrietada.',
     levelDown: (level: number) => `La carta baja a nivel ${level}.`,
-    lostGolden: 'La carta pierde la dorada.',
+    lostGolden: 'La carta deja de ser dorada.',
     goldenAvailable: '¡Ya puedes dorar esta carta!',
     wrongRetry: 'Volverá a aparecer en unos segundos.',
   },
@@ -97,7 +97,7 @@ const TEXT_ES = {
     exchangeButtonTitle: 'Elegir para cambio 2 por 1',
     exchangeSelected: 'Elegida',
     exchangeBarTitle: (selected: number) => `Cambio 2 por 1 · ${selected}/2 elegidas`,
-    exchangeBarHint: 'Las dos cartas devueltas pierden su progreso en todos los idiomas.',
+    exchangeBarHint: 'Las dos cartas devueltas pierden su progreso solo en este idioma.',
     exchangeConfirm: 'Canjear 2 por 1',
     exchangeCancel: 'Cancelar',
     exchangeNoCards: 'No quedan cartas nuevas que conseguir.',
@@ -134,7 +134,7 @@ const TEXT_ES = {
     packHelp: 'Recibes 3 cartas al azar sin repetir.',
     offerPending:
       'Tienes una oferta esperando arriba, en el panel de pregunta. Elige una carta para seguir comprando.',
-    packResult: (cards: string) => `Has conseguido: ${cards}.`,
+    packResult: (cards: string) => `Conseguiste: ${cards}.`,
     upgradeDone: (title: string, level: number) => `${title} ahora está en nivel ${level}.`,
     upgradesTitle: 'Mejoras',
     upgrades: {
@@ -142,7 +142,7 @@ const TEXT_ES = {
         title: (bonusPercent: number) => `Producción +${bonusPercent} %`,
         description: (bonusPercent: number) =>
           `Aumenta un ${bonusPercent} % la producción pasiva por nivel.`,
-        current: (bonusPercent: number) => `Bonus actual: +${bonusPercent} %`,
+        current: (bonusPercent: number) => `Bono actual: +${bonusPercent} %`,
         level: (level: number, max: number) => `Nivel ${level}/${max}`,
       },
       dust: {
@@ -160,7 +160,7 @@ const TEXT_ES = {
       dailyLimit: 'Ya no caben más cartas nuevas en el límite de hoy.',
       backlog: (limit: number) => `Tienes más de ${limit} repasos pendientes en el idioma activo.`,
       notEnoughSparks: 'No tienes chispas suficientes.',
-      notEnoughCards: 'No hay suficientes cartas sin conseguir en este ámbito.',
+      notEnoughCards: 'No hay suficientes cartas sin conseguir en esta selección.',
       maxLevel: 'Esta mejora ya está al máximo.',
       generic: 'No se pudo completar la compra.',
     },
@@ -186,8 +186,8 @@ const TEXT_ES = {
     resetDone: 'Partida reiniciada. Elige un álbum para empezar de nuevo.',
   },
   notices: {
-    invalidSave: 'No se pudo leer la partida guardada. Se ha empezado una nueva.',
-    versionMismatch: 'La partida guardada es de otra versión. Se ha empezado una nueva.',
+    invalidSave: 'No se pudo leer la partida guardada. Se inició una partida nueva.',
+    versionMismatch: 'La partida guardada es de otra versión. Se inició una partida nueva.',
     storageBlocked:
       'Tu navegador bloquea el guardado local. Puedes jugar, pero el progreso se perderá al cerrar o recargar la pestaña.',
     dismiss: 'Cerrar aviso',
@@ -299,7 +299,7 @@ const TEXT_EN: UiText = {
     exchangeButtonTitle: 'Select for 2-for-1 exchange',
     exchangeSelected: 'Selected',
     exchangeBarTitle: (selected: number) => `2-for-1 exchange · ${selected}/2 selected`,
-    exchangeBarHint: 'The two returned cards lose their progress in every language.',
+    exchangeBarHint: 'The two returned cards lose their progress in this language only.',
     exchangeConfirm: 'Trade 2 for 1',
     exchangeCancel: 'Cancel',
     exchangeNoCards: 'No new cards left to get.',
@@ -363,7 +363,7 @@ const TEXT_EN: UiText = {
       backlog: (limit: number) =>
         `You have more than ${limit} reviews pending in the active language.`,
       notEnoughSparks: 'You do not have enough sparks.',
-      notEnoughCards: 'There are not enough unowned cards in this scope.',
+      notEnoughCards: 'There are not enough unowned cards in this selection.',
       maxLevel: 'This upgrade is already at max level.',
       generic: 'The purchase could not be completed.',
     },
@@ -410,7 +410,7 @@ export let TEXT: UiText = TEXT_ES;
 /** Cambia el idioma de toda la interfaz (y del formato de números). */
 export function setUiLocale(locale: NativeLanguageId): void {
   TEXT = locale === 'en' ? TEXT_EN : TEXT_ES;
-  setFormatLocale(locale === 'en' ? 'en-US' : 'es-ES');
+  setFormatLocale(locale === 'en' ? 'en-US' : 'es-MX');
 }
 
 export { TEXT_ES, TEXT_EN };

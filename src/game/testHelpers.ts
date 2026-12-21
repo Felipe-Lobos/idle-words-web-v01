@@ -1,3 +1,4 @@
+import { LEARNING_LANGUAGE_IDS } from '../data/languages';
 import { createInitialState, grantConcept } from './state';
 import type { GameState, LanguageId, Progress } from './types';
 
@@ -11,13 +12,26 @@ export function makeState(now = T0): GameState {
   return createInitialState(now);
 }
 
+/** Desbloquea una carta en un idioma concreto. */
+export function ownIn(
+  state: GameState,
+  conceptId: string,
+  language: LanguageId,
+  now = state.lastUpdate,
+): void {
+  grantConcept(state, conceptId, now, language);
+}
+
+/** Desbloquea una carta en todos los idiomas (útil salvo en pruebas de desbloqueo por idioma). */
 export function own(state: GameState, conceptId: string, now = state.lastUpdate): void {
-  grantConcept(state, conceptId, now);
+  for (const language of LEARNING_LANGUAGE_IDS) {
+    grantConcept(state, conceptId, now, language);
+  }
 }
 
 export function ownMany(state: GameState, conceptIds: readonly string[], now = state.lastUpdate): void {
   for (const id of conceptIds) {
-    grantConcept(state, id, now);
+    own(state, id, now);
   }
 }
 

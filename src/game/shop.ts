@@ -2,7 +2,7 @@ import { ALL_CONCEPTS } from '../data/concepts';
 import { CONFIG } from './config';
 import { basePrice, packPrice, pendingReviews, upgradeCost } from './economy';
 import { sample, type Rng } from './rng';
-import { advanceTo, grantConcept } from './state';
+import { advanceTo, grantConcept, isOwnedIn } from './state';
 import type {
   ConceptId,
   FailureReason,
@@ -11,12 +11,14 @@ import type {
   UpgradeKind,
 } from './types';
 
-/** Conceptos que el jugador aún no tiene dentro del álbum elegido en la tienda (o todos). */
+/** Conceptos que el jugador aún no tiene en el idioma activo dentro del álbum elegido en la tienda (o todos). */
 export function unownedInScope(state: GameState): ConceptId[] {
   const scope = state.shopAlbum;
+  const language = state.activeLanguage;
   return ALL_CONCEPTS.filter(
     (item) =>
-      !state.owned.includes(item.id) && (scope === 'any' || item.albums.includes(scope)),
+      !isOwnedIn(state, item.id, language) &&
+      (scope === 'any' || item.albums.includes(scope)),
   ).map((item) => item.id);
 }
 
@@ -27,10 +29,11 @@ function checkPurchase(
   cardsGranted: number,
   requiredCandidates: number,
 ): { ok: true } | { ok: false; reason: FailureReason } {
-  if (state.pendingOffer) {
+  const language = state.activeLanguage;
+  if (state.pendingOfferByLanguage[language]) {
     return { ok: false, reason: 'pending-offer' };
   }
-  if (state.newToday + cardsGranted > state.dailyLimit) {
+  if (state.newTodayByLanguage[language] + cardsGranted > state.dailyLimit) {
     return { ok: false, reason: 'daily-limit' };
   }
   if (pendingReviews(state, now) > CONFIG.shop.blockBacklogOver) {
@@ -75,7 +78,7 @@ export function buyChoiceOffer(
   }
   const offer = sample(unownedInScope(state), CONFIG.shop.offerSize, rng);
   state.sparks -= price;
-  state.pendingOffer = offer;
+  state.pendingOfferByLanguage[state.activeLanguage] = offer;
   state.stats.choices += 1;
   return { ok: true, offer, price };
 }
@@ -94,10 +97,11 @@ export function buyPack(
   }
   const concepts = sample(unownedInScope(state), CONFIG.shop.packSize, rng);
   state.sparks -= price;
+  const language = state.activeLanguage;
   for (const conceptId of concepts) {
-    grantConcept(state, conceptId, now);
+    grantConcept(state, conceptId, now, language);
   }
-  state.newToday += concepts.length;
+  state.newTodayByLanguage[language] += concepts.length;
   state.stats.packs += 1;
   return { ok: true, concepts, price };
 }

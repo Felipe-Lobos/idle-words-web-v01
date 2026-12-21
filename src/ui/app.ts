@@ -26,6 +26,8 @@ import {
   advanceTo,
   createInitialState,
   gameNow,
+  ownedIn,
+  pendingOfferIn,
   resetState,
   setActiveLanguage,
   setDailyLimit,
@@ -174,10 +176,6 @@ function runGame(
   let session: QuestionSession | null = null;
   let feedback: AnsweredResult | null = null;
   let feedbackToken = 0;
-  let feedbackTimer: number | null = null;
-  let feedbackDeadline = 0;
-  let feedbackRemaining = 0;
-  let feedbackPaused = false;
   let storageWarningShown = false;
   let selected: ConceptId[] = [];
   let exchangeMessage: string | null = null;
@@ -487,66 +485,8 @@ function runGame(
   }
 
   // --- Panel de pregunta ---------------------------------------------------
-  function clearFeedbackTimer(): void {
-    if (feedbackTimer !== null) {
-      window.clearTimeout(feedbackTimer);
-      feedbackTimer = null;
-    }
-    feedbackPaused = false;
-  }
-
-  function pauseFeedbackTimer(): void {
-    if (feedbackTimer === null || feedbackPaused) {
-      return;
-    }
-    window.clearTimeout(feedbackTimer);
-    feedbackTimer = null;
-    feedbackPaused = true;
-    feedbackRemaining = Math.max(0, feedbackDeadline - Date.now());
-    panel.querySelector('.feedback')?.classList.add('is-paused');
-  }
-
-  function resumeFeedbackTimer(): void {
-    if (!feedbackPaused || !feedback) {
-      return;
-    }
-    feedbackPaused = false;
-    panel.querySelector('.feedback')?.classList.remove('is-paused');
-    const token = feedbackToken;
-    feedbackDeadline = Date.now() + feedbackRemaining;
-    feedbackTimer = window.setTimeout(() => finishFeedback(token), feedbackRemaining);
-  }
-
-  function isInteractiveFeedbackFocus(feedbackEl: HTMLElement): boolean {
-    const active = document.activeElement;
-    return (
-      active instanceof HTMLElement &&
-      feedbackEl.contains(active) &&
-      active.matches(INTERACTIVE_SELECTOR)
-    );
-  }
-
-  function attachFeedbackTimerPause(feedbackEl: HTMLElement): void {
-    feedbackEl.addEventListener('focusin', () => {
-      if (isInteractiveFeedbackFocus(feedbackEl)) {
-        pauseFeedbackTimer();
-      }
-    });
-    feedbackEl.addEventListener('focusout', (event) => {
-      const next = event.relatedTarget;
-      const staysInteractive =
-        next instanceof HTMLElement &&
-        feedbackEl.contains(next) &&
-        next.matches(INTERACTIVE_SELECTOR);
-      if (!staysInteractive) {
-        resumeFeedbackTimer();
-      }
-    });
-  }
-
   function invalidateFeedback(): void {
     feedbackToken += 1;
-    clearFeedbackTimer();
     feedback = null;
     delete panel.dataset.feedback;
   }
@@ -633,10 +573,10 @@ function runGame(
       ) {
         session = startQuestion(state, t);
         needsRender = true;
-      } else if (question.kind === 'onboarding' && state.owned.length > 0) {
+      } else if (question.kind === 'onboarding' && ownedIn(state).length > 0) {
         session = startQuestion(state, t);
         needsRender = true;
-      } else if (question.kind === 'offer' && !state.pendingOffer) {
+      } else if (question.kind === 'offer' && !pendingOfferIn(state)) {
         session = startQuestion(state, t);
         needsRender = true;
       }
@@ -721,36 +661,23 @@ function runGame(
 
     feedbackToken += 1;
     const token = feedbackToken;
-    clearFeedbackTimer();
     feedback = result;
-    const basePauseMs = result.correct
-      ? CONFIG.intervals.correctPauseMs
-      : CONFIG.intervals.wrongPauseMs;
-    const pauseMs = prefersReducedMotion()
-      ? Math.max(basePauseMs, CONFIG.intervals.reducedMotionPauseMs)
-      : basePauseMs;
     panel.dataset.feedback = result.correct ? 'correct' : 'wrong';
-    const feedbackEl = createFeedbackPanel(result, pauseMs, {
+    const feedbackEl = createFeedbackPanel(result, {
       canSpeak,
       onSpeak: () => speakConcept(result.correctConceptId),
       onNext: () => finishFeedback(token),
       nativeLanguage: state.nativeLanguage,
     });
     panel.replaceChildren(feedbackEl);
-    attachFeedbackTimerPause(feedbackEl);
     updateHeader(t);
     syncActiveTab(t, false);
-
-    feedbackDeadline = Date.now() + pauseMs;
-    feedbackRemaining = pauseMs;
-    feedbackPaused = false;
-    feedbackTimer = window.setTimeout(() => finishFeedback(token), pauseMs);
     feedbackEl.querySelector<HTMLElement>('[data-feedback-focus]')?.focus({ preventScroll: true });
 
     return result;
   }
 
-  /** Cierra el feedback (por botón o por tiempo) y prepara la siguiente pregunta. */
+  /** Cierra el feedback (solo con el botón Siguiente) y prepara la siguiente pregunta. */
   function finishFeedback(token: number): void {
     if (token !== feedbackToken) {
       return;
@@ -759,7 +686,6 @@ function runGame(
     const keepFocus =
       active instanceof HTMLElement && panel.contains(active) && active.matches(INTERACTIVE_SELECTOR);
     feedbackToken += 1;
-    clearFeedbackTimer();
     feedback = null;
     session = null;
     const nextNow = now();
@@ -884,7 +810,6 @@ function runGame(
     const gainedLabel = `${gained.emoji}${gained.isAction ? '⚡' : ''} ${meaningOf(gained, native)}`;
     exchangeMessage = TEXT.list.exchangeDone(removedNames, gainedLabel);
     selected = [];
-    invalidateFeedback();
     persist();
     playReward();
     continueAfterAction(now());
@@ -903,7 +828,6 @@ function runGame(
       meaningOf(getConcept(conceptId), state.nativeLanguage),
     );
     selected = [];
-    invalidateFeedback();
     persist();
     playReward();
     continueAfterAction(now());
@@ -1152,13 +1076,6 @@ function runGame(
       tick();
     }
   });
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
 }
 
 function createNoticeBanner(text: string): HTMLElement {

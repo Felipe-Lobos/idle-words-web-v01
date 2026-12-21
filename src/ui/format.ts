@@ -1,12 +1,12 @@
 const numberLocaleByLanguage = {
-  es: 'es-ES',
+  es: 'es-MX',
   en: 'en-US',
 } as const;
 
 let currentLocale: string = numberLocaleByLanguage.es;
 
 /** Cambia el idioma de formato de números (coma decimal en español, punto en inglés). */
-export function setFormatLocale(locale: 'es-ES' | 'en-US'): void {
+export function setFormatLocale(locale: 'es-MX' | 'en-US'): void {
   currentLocale = locale;
 }
 

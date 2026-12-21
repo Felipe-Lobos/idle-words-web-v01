@@ -86,13 +86,17 @@ export interface GameState {
   /** Idioma de aprendizaje activo; nunca puede ser el nativo. */
   activeLanguage: LanguageId;
   dailyLimit: DailyLimit;
-  newToday: number;
-  /** Fecha local (YYYY-MM-DD) a la que corresponde newToday. */
+  /** Cartas nuevas obtenidas hoy en cada idioma de aprendizaje. */
+  newTodayByLanguage: Record<LanguageId, number>;
+  /** Fecha local (YYYY-MM-DD) a la que corresponden los contadores diarios. */
   dayKey: string;
-  owned: ConceptId[];
-  progress: Record<ConceptId, Record<LanguageId, Progress>>;
+  /** Cartas desbloqueadas en cada idioma de aprendizaje. */
+  ownedByLanguage: Record<LanguageId, ConceptId[]>;
+  /** Progreso por concepto e idioma; solo existe para idiomas con la carta desbloqueada. */
+  progress: Record<ConceptId, Partial<Record<LanguageId, Progress>>>;
   shopAlbum: ShopAlbumId;
-  pendingOffer: ConceptId[] | null;
+  /** Oferta "elige 1 de 3" pendiente en cada idioma de aprendizaje. */
+  pendingOfferByLanguage: Record<LanguageId, ConceptId[] | null>;
   upgrades: {
     production: number;
     dust: number;

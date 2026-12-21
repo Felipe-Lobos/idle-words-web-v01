@@ -2,7 +2,7 @@ import { ALBUM_IDS } from '../data/albums';
 import { ALL_CONCEPTS, albumConceptIds } from '../data/concepts';
 import { CONFIG } from './config';
 import { pickRandom, type Rng } from './rng';
-import { advanceTo, grantConcept } from './state';
+import { advanceTo, grantConcept, isOwnedIn } from './state';
 import type {
   AlbumId,
   ConceptId,
@@ -17,13 +17,17 @@ export interface AlbumStats {
   owned: number;
 }
 
-export function albumStats(state: GameState, albumId: AlbumId): AlbumStats {
+export function albumStats(
+  state: GameState,
+  albumId: AlbumId,
+  language: LanguageId = state.activeLanguage,
+): AlbumStats {
   const ids = albumConceptIds(albumId);
-  const owned = ids.filter((id) => state.owned.includes(id)).length;
+  const owned = ids.filter((id) => isOwnedIn(state, id, language)).length;
   return { total: ids.length, owned };
 }
 
-/** Un álbum tiene medalla si todas sus cartas están obtenidas y en nivel 3 o más. */
+/** Un álbum tiene medalla si todas sus cartas están y en nivel 3 o más. */
 export function hasMedal(
   state: GameState,
   albumId: AlbumId,
@@ -31,43 +35,45 @@ export function hasMedal(
 ): boolean {
   return albumConceptIds(albumId).every((id) => {
     const progress = state.progress[id]?.[language];
-    return state.owned.includes(id) && !!progress && progress.level >= 3;
+    return isOwnedIn(state, id, language) && !!progress && progress.level >= 3;
   });
 }
 
-/** Una carta se puede cambiar (2 por 1) si está en nivel 0 o 1 en el idioma activo. */
+/** Una carta se puede cambiar (2 por 1) si está en nivel 0 o 1 en el idioma indicado. */
 export function isExchangeEligible(
   state: GameState,
   conceptId: ConceptId,
   language: LanguageId = state.activeLanguage,
 ): boolean {
   const progress = state.progress[conceptId]?.[language];
-  return state.owned.includes(conceptId) && !!progress && progress.level <= 1;
+  return isOwnedIn(state, conceptId, language) && !!progress && progress.level <= 1;
 }
 
-/** Elige una de las cartas de la oferta pendiente y la añade a la colección. */
+/** Elige una de las cartas de la oferta pendiente y la añade a la colección del idioma activo. */
 export function pickOffer(
   state: GameState,
   conceptId: ConceptId,
   now: number,
 ): Result<{ conceptId: ConceptId }> {
   advanceTo(state, now);
-  if (!state.pendingOffer || !state.pendingOffer.includes(conceptId)) {
+  const language = state.activeLanguage;
+  const pendingOffer = state.pendingOfferByLanguage[language];
+  if (!pendingOffer || !pendingOffer.includes(conceptId)) {
     return { ok: false, reason: 'invalid' };
   }
-  if (state.owned.includes(conceptId)) {
+  if (isOwnedIn(state, conceptId, language)) {
     return { ok: false, reason: 'invalid' };
   }
-  grantConcept(state, conceptId, now);
-  state.pendingOffer = null;
-  state.newToday += 1;
+  grantConcept(state, conceptId, now, language);
+  state.pendingOfferByLanguage[language] = null;
+  state.newTodayByLanguage[language] += 1;
   return { ok: true, conceptId };
 }
 
 /**
  * Cambio 2 por 1: dos cartas propias de nivel 0 o 1 se reemplazan por una al azar
- * que no se tenga. No cuenta para el límite diario. Las cartas devueltas pierden
- * todo su progreso en todos los idiomas.
+ * que no se tenga en el idioma activo. No cuenta para el límite diario. Las cartas
+ * devueltas pierden su progreso solo en ese idioma.
  */
 export function exchangeCards(
   state: GameState,
@@ -83,21 +89,31 @@ export function exchangeCards(
   ) {
     return { ok: false, reason: 'invalid' };
   }
-  const unowned = ALL_CONCEPTS.filter((item) => !state.owned.includes(item.id)).map(
-    (item) => item.id,
-  );
+  const language = state.activeLanguage;
+  const unowned = ALL_CONCEPTS.filter(
+    (item) => !isOwnedIn(state, item.id, language),
+  ).map((item) => item.id);
   if (unowned.length === 0) {
     return { ok: false, reason: 'not-enough-cards' };
   }
 
   const removed = [...conceptIds];
   const removedSet = new Set(removed);
-  state.owned = state.owned.filter((id) => !removedSet.has(id));
+  state.ownedByLanguage[language] = state.ownedByLanguage[language].filter(
+    (id) => !removedSet.has(id),
+  );
   for (const id of removed) {
-    delete state.progress[id];
+    const progressByLanguage = state.progress[id];
+    if (!progressByLanguage) {
+      continue;
+    }
+    delete progressByLanguage[language];
+    if (Object.keys(progressByLanguage).length === 0) {
+      delete state.progress[id];
+    }
   }
   const gained = pickRandom(unowned, rng);
-  grantConcept(state, gained, now);
+  grantConcept(state, gained, now, language);
   state.stats.exchanges += 1;
   return { ok: true, removed, gained };
 }
@@ -110,7 +126,7 @@ export function isGoldenEligible(
 ): boolean {
   const progress = state.progress[conceptId]?.[language];
   return (
-    state.owned.includes(conceptId) &&
+    isOwnedIn(state, conceptId, language) &&
     !!progress &&
     progress.level === 5 &&
     !progress.golden &&
@@ -156,7 +172,7 @@ export function buyGolden(
 export function albumOverview(state: GameState, language: LanguageId = state.activeLanguage) {
   return ALBUM_IDS.map((albumId) => ({
     albumId,
-    ...albumStats(state, albumId),
+    ...albumStats(state, albumId, language),
     medal: hasMedal(state, albumId, language),
   }));
 }
@@ -167,9 +183,12 @@ export function sortOwnedByReadiness(
   now: number,
   language: LanguageId = state.activeLanguage,
 ): ConceptId[] {
-  return [...state.owned].sort((a, b) => {
-    const pa = state.progress[a]![language]!;
-    const pb = state.progress[b]![language]!;
+  return [...state.ownedByLanguage[language]].sort((a, b) => {
+    const pa = state.progress[a]?.[language];
+    const pb = state.progress[b]?.[language];
+    if (!pa || !pb) {
+      return a.localeCompare(b);
+    }
     const aReady = pa.dueAt <= now;
     const bReady = pb.dueAt <= now;
     if (aReady !== bReady) {

@@ -6,7 +6,7 @@ import type { DailyLimit, Difficulty, NativeLanguageId } from './types';
  */
 export const CONFIG = {
   /** Versión del formato de guardado. Súbela si cambia la forma de GameState. */
-  saveVersion: 2,
+  saveVersion: 3,
 
   save: {
     storageKey: 'idle-words.save',
@@ -120,12 +120,6 @@ export const CONFIG = {
   },
 
   intervals: {
-    /** Pausa del mensaje de acierto antes de pasar a la siguiente pregunta (el jugador puede avanzar antes). */
-    correctPauseMs: 1_600,
-    /** Pausa del mensaje de fallo antes de pasar a la siguiente pregunta (el jugador puede avanzar antes). */
-    wrongPauseMs: 2_600,
-    /** Pausa mínima del mensaje si el sistema pide reducir movimiento. */
-    reducedMotionPauseMs: 4_000,
     /** Frecuencia de refresco de la interfaz. */
     tickMs: 250,
   },
