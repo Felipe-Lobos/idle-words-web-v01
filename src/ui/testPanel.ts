@@ -68,7 +68,7 @@ function createResetFlow(view: TestPanelView, handlers: TestPanelHandlers): HTML
   ]);
 }
 
-/** Panel de pruebas al pie de la página: límite diario, pasar un día, reinicio y contadores. */
+/** Panel de pruebas dentro de Ajustes → Avanzado: límite diario, pasar un día, reinicio y contadores. */
 export function createTestPanel(view: TestPanelView, handlers: TestPanelHandlers): HTMLElement {
   const { state } = view;
 
@@ -93,11 +93,7 @@ export function createTestPanel(view: TestPanelView, handlers: TestPanelHandlers
     }
   });
 
-  const children: HTMLElement[] = [
-    h('div', { class: 'tab-heading' }, [
-      h('h2', { class: 'tab-title', text: TEXT.testPanel.title }),
-    ]),
-  ];
+  const children: HTMLElement[] = [];
 
   if (view.message) {
     children.push(
@@ -131,8 +127,8 @@ export function createTestPanel(view: TestPanelView, handlers: TestPanelHandlers
   );
 
   return h(
-    'section',
-    { class: 'tab-panel test-panel', attrs: { 'aria-label': TEXT.testPanel.title } },
+    'div',
+    { class: 'test-panel', attrs: { role: 'group', 'aria-label': TEXT.testPanel.title } },
     children,
   );
 }

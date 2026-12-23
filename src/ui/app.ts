@@ -4,7 +4,6 @@ import {
   NATIVE_LANGUAGE_IDS,
   getLanguage,
   isLanguageId,
-  isNativeLanguageId,
   languageName,
 } from '../data/languages';
 import { buyGolden, exchangeCards, pickOffer } from '../game/cards';
@@ -53,7 +52,7 @@ import { SHOW_TEST_PANEL } from '../platform/features';
 import type { SaveStorage } from '../platform/storage';
 import { applyTheme, saveTheme } from '../platform/theme';
 import type { SpeechPlayer } from '../platform/tts';
-import { albumsSignature, createAlbumsTab } from './albumsTab';
+import { albumsSignature, createAlbumsTab, type AlbumsTabHandlers } from './albumsTab';
 import { h } from './dom';
 import { formatDecimal, formatSparks } from './format';
 import { TEXT, setUiLocale } from './i18n';
@@ -182,7 +181,13 @@ function runGame(
   let shopMessage: string | null = null;
   let testMessage: string | null = null;
   let resetStep: ResetStep = 0;
+  let focusedCard: ConceptId | null = null;
+  let listDetailOpen = false;
+  let focusedAlbum: AlbumId | null = null;
+  let albumDetailOpen = false;
   let listInstance: ListTabInstance | null = null;
+  /** Mismo corte que la hoja de estilos: rail lateral en escritorio, barras y hojas en móvil. */
+  const mobileQuery = window.matchMedia('(max-width: 959px)');
   let listSig = '';
   let albumsSig = '';
   let shopSig = '';
@@ -215,25 +220,6 @@ function runGame(
   ]);
   sparksBox.addEventListener('animationend', () => sparksBox.classList.remove('is-bumping'));
 
-  const nativeSelect = h(
-    'select',
-    {
-      class: 'language-select language-select--native',
-      title: TEXT.header.nativeLabel,
-      attrs: { 'aria-label': TEXT.header.nativeLabel },
-    },
-    NATIVE_LANGUAGE_IDS.map((id) =>
-      h('option', { text: id.toUpperCase(), attrs: { value: id, lang: id } }),
-    ),
-  );
-  nativeSelect.value = state.nativeLanguage;
-  nativeSelect.addEventListener('change', () => {
-    const value = nativeSelect.value;
-    if (isNativeLanguageId(value)) {
-      changeNativeLanguage(value);
-    }
-  });
-
   const learningLanguages = LEARNING_LANGUAGES.filter(
     (language) => language.id !== state.nativeLanguage,
   );
@@ -254,14 +240,6 @@ function runGame(
     }
   });
 
-  const nativeField = h('label', { class: 'header-field header-field--native' }, [
-    h('span', {
-      class: 'header-field__label',
-      text: TEXT.header.nativeShort,
-      attrs: { 'aria-hidden': 'true' },
-    }),
-    nativeSelect,
-  ]);
   const learningField = h('label', { class: 'header-field header-field--learning' }, [
     h('span', {
       class: 'header-field__label',
@@ -272,44 +250,24 @@ function runGame(
   ]);
 
   const soundButton = h('button', {
-    class: 'icon-button',
+    class: 'icon-button settings-row__toggle',
     attrs: { type: 'button' },
     on: { click: toggleSound },
   });
   const themeButton = h('button', {
-    class: 'icon-button',
+    class: 'icon-button settings-row__toggle',
     attrs: { type: 'button' },
     on: { click: toggleTheme },
   });
+  const soundValue = h('span', { class: 'settings-row__value' });
+  const themeValue = h('span', { class: 'settings-row__value' });
 
-  const header = h('header', { class: 'app-header' }, [
-    h('div', { class: 'app-header__left' }, [
-      h('h1', { class: 'app-brand', text: TEXT.header.appName }),
-      sparksBox,
-    ]),
-    h('div', { class: 'header-controls' }, [
-      nativeField,
-      learningField,
-      soundButton,
-      themeButton,
-    ]),
-  ]);
-
-  const noticeSlot = h('div', { class: 'notice-slot' });
-  const loadNotice = createLoadNotice(loadStatus);
-  if (loadNotice) {
-    noticeSlot.append(loadNotice);
-  }
-  if (storageBlocked) {
-    storageWarningShown = true;
-    noticeSlot.append(createNoticeBanner(TEXT.notices.storageBlocked));
-  }
-
-  const panel = h('section', {
-    class: 'question-panel',
-    dataset: { panel: '' },
-    attrs: { 'aria-label': TEXT.question.panelLabel },
-  });
+  const settingsButton = h('button', {
+    class: 'settings-button',
+    title: TEXT.header.settings,
+    attrs: { type: 'button', 'aria-label': TEXT.header.settings },
+    on: { click: openSettings },
+  }, [h('span', { class: 'settings-button__text', text: TEXT.header.settings })]);
 
   const tabButtons = new Map<TabId, HTMLButtonElement>();
   const tabsNav = h('nav', {
@@ -333,6 +291,30 @@ function runGame(
     tabsNav.append(button);
   }
 
+  const header = h('header', { class: 'app-header' }, [
+    h('h1', { class: 'app-brand', text: TEXT.header.appName }),
+    sparksBox,
+    learningField,
+    tabsNav,
+    settingsButton,
+  ]);
+
+  const noticeSlot = h('div', { class: 'notice-slot' });
+  const loadNotice = createLoadNotice(loadStatus);
+  if (loadNotice) {
+    noticeSlot.append(loadNotice);
+  }
+  if (storageBlocked) {
+    storageWarningShown = true;
+    noticeSlot.append(createNoticeBanner(TEXT.notices.storageBlocked));
+  }
+
+  const panel = h('section', {
+    class: 'question-panel',
+    dataset: { panel: '' },
+    attrs: { 'aria-label': TEXT.question.panelLabel },
+  });
+
   const tabPanel = h('div', {
     class: 'tab-content',
     attrs: { id: 'tab-content', role: 'tabpanel' },
@@ -340,13 +322,128 @@ function runGame(
   const main = h('main', { class: 'app-main' }, [tabPanel]);
 
   const testFooter = SHOW_TEST_PANEL
-    ? h('footer', { class: 'test-footer', dataset: { testPanel: '' } })
+    ? h('div', { class: 'settings-test', dataset: { testPanel: '' } })
     : null;
+
+  // --- Ajustes: diálogo con idioma de interfaz, sonido, tema y datos de prueba
+  const nativeButtons = new Map<NativeLanguageId, HTMLButtonElement>();
+  const nativeOptions = NATIVE_LANGUAGE_IDS.map((id) => {
+    const button = h('button', {
+      class: 'segmented__option',
+      text: id === 'es' ? TEXT.languagePicker.spanish : TEXT.languagePicker.english,
+      attrs: { type: 'button', lang: id, 'aria-pressed': String(id === state.nativeLanguage) },
+      on: { click: () => changeNativeLanguage(id) },
+    });
+    nativeButtons.set(id, button);
+    return button;
+  });
+
+  const settingsClose = h('button', {
+    class: 'icon-button settings-dialog__close',
+    text: '✕',
+    title: TEXT.settings.close,
+    attrs: { type: 'button', 'aria-label': TEXT.settings.close },
+    on: { click: closeSettings },
+  });
+
+  const settingsSections: HTMLElement[] = [
+    h('section', { class: 'settings-section' }, [
+      h('h3', { class: 'settings-section__title', text: TEXT.settings.interfaceTitle }),
+      h('span', { class: 'settings-label', text: TEXT.settings.nativeLabel }),
+      h(
+        'div',
+        {
+          class: 'segmented',
+          attrs: { role: 'group', 'aria-label': TEXT.settings.nativeLabel },
+        },
+        nativeOptions,
+      ),
+      h('p', { class: 'settings-help', text: TEXT.settings.nativeHelp }),
+    ]),
+    h('section', { class: 'settings-section' }, [
+      h('h3', { class: 'settings-section__title', text: TEXT.settings.soundThemeTitle }),
+      h('div', { class: 'settings-list' }, [
+        h('div', { class: 'settings-row' }, [
+          soundButton,
+          h('span', { class: 'settings-row__label', text: TEXT.settings.soundLabel }),
+          soundValue,
+        ]),
+        h('div', { class: 'settings-row' }, [
+          themeButton,
+          h('span', { class: 'settings-row__label', text: TEXT.settings.themeLabel }),
+          themeValue,
+        ]),
+      ]),
+    ]),
+  ];
+  if (testFooter) {
+    settingsSections.push(
+      h('section', { class: 'settings-section' }, [
+        h('h3', { class: 'settings-section__title', text: TEXT.settings.advancedTitle }),
+        h('details', { class: 'settings-advanced' }, [
+          h('summary', { class: 'settings-advanced__summary', text: TEXT.testPanel.title }),
+          testFooter,
+        ]),
+      ]),
+    );
+  }
+
+  const settingsDialog = h(
+    'dialog',
+    {
+      class: 'settings-dialog',
+      attrs: { 'aria-labelledby': 'settings-title' },
+    },
+    [
+      h('div', { class: 'settings-dialog__inner' }, [
+        h('header', { class: 'settings-dialog__header' }, [
+          h('h2', {
+            class: 'settings-dialog__title',
+            text: TEXT.settings.title,
+            attrs: { id: 'settings-title' },
+          }),
+          settingsClose,
+        ]),
+        h('div', { class: 'settings-dialog__body' }, settingsSections),
+      ]),
+    ],
+  );
+  settingsDialog.addEventListener('click', (event) => {
+    if (event.target === settingsDialog) {
+      settingsDialog.close();
+    }
+  });
+  settingsDialog.addEventListener('close', () => {
+    settingsButton.focus({ preventScroll: true });
+  });
+
+  const content = h('div', { class: 'app-content' }, [noticeSlot, panel, main]);
+  root.replaceChildren(h('div', { class: 'app' }, [header, content, settingsDialog]));
+
+  function openSettings(): void {
+    if (!settingsDialog.open) {
+      settingsDialog.showModal();
+    }
+  }
+
+  function closeSettings(): void {
+    if (settingsDialog.open) {
+      settingsDialog.close();
+    }
+  }
+
+  function syncNativeButtons(): void {
+    for (const [id, button] of nativeButtons) {
+      button.setAttribute('aria-pressed', String(id === state.nativeLanguage));
+    }
+  }
 
   tabsNav.addEventListener('keydown', (event) => {
     if (
       event.key !== 'ArrowRight' &&
       event.key !== 'ArrowLeft' &&
+      event.key !== 'ArrowUp' &&
+      event.key !== 'ArrowDown' &&
       event.key !== 'Home' &&
       event.key !== 'End'
     ) {
@@ -356,9 +453,9 @@ function runGame(
     const order = TAB_IDS;
     const currentIndex = order.indexOf(activeTab);
     let nextIndex = currentIndex;
-    if (event.key === 'ArrowRight') {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       nextIndex = (currentIndex + 1) % order.length;
-    } else if (event.key === 'ArrowLeft') {
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
       nextIndex = (currentIndex - 1 + order.length) % order.length;
     } else if (event.key === 'Home') {
       nextIndex = 0;
@@ -370,23 +467,70 @@ function runGame(
     tabButtons.get(nextTab)?.focus();
   });
 
-  root.replaceChildren(
-    h('div', { class: 'app' }, [header, noticeSlot, panel, tabsNav, main, testFooter]),
-  );
+  tabPanel.addEventListener('keydown', (event) => {
+    const overlayOpen =
+      (activeTab === 'list' && listDetailOpen) || (activeTab === 'albums' && albumDetailOpen);
+    if (!overlayOpen || !mobileQuery.matches) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (activeTab === 'list') {
+        handleCloseDetail();
+      } else {
+        handleCloseAlbum();
+      }
+      return;
+    }
+    if (event.key !== 'Tab') {
+      return;
+    }
+    const container = tabPanel.querySelector<HTMLElement>('[data-sheet]');
+    if (!container) {
+      return;
+    }
+    const focusables = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => element.getClientRects().length > 0);
+    if (focusables.length === 0) {
+      return;
+    }
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    const current = document.activeElement;
+    if (!container.contains(current)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && current === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && current === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
 
-  // La cabecera fija de escritorio puede cambiar de alto al hacer zoom: el CSS usa esta medida
-  // como scroll-padding para que el foco nunca quede tapado al desplazarse.
-  const syncStickyHeaderHeight = (): void => {
+  // El rail de escritorio y las barras de móvil pueden cambiar de alto con el zoom: el CSS usa
+  // estas medidas para que el foco nunca quede tapado al desplazarse.
+  const syncChromeMetrics = (): void => {
     document.documentElement.style.setProperty(
       '--sticky-header-h',
       `${Math.round(header.getBoundingClientRect().height)}px`,
     );
+    document.documentElement.style.setProperty(
+      '--bottom-nav-h',
+      `${Math.round(tabsNav.getBoundingClientRect().height)}px`,
+    );
   };
-  syncStickyHeaderHeight();
+  syncChromeMetrics();
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(syncStickyHeaderHeight).observe(header);
+    const observer = new ResizeObserver(syncChromeMetrics);
+    observer.observe(header);
+    observer.observe(tabsNav);
   } else {
-    window.addEventListener('resize', syncStickyHeaderHeight);
+    window.addEventListener('resize', syncChromeMetrics);
   }
 
   // --- Cabecera ------------------------------------------------------------
@@ -406,18 +550,32 @@ function runGame(
       soundButton.replaceChildren(speakerIcon(state.settings.sound));
     }
     soundButton.title = soundTitle;
-    soundButton.setAttribute('aria-label', soundTitle);
+    soundButton.setAttribute(
+      'aria-label',
+      `${TEXT.settings.soundLabel}: ${
+        state.settings.sound ? TEXT.settings.soundOn : TEXT.settings.soundOff
+      }`,
+    );
     soundButton.setAttribute('aria-pressed', String(state.settings.sound));
+    soundValue.textContent = state.settings.sound
+      ? TEXT.settings.soundOn
+      : TEXT.settings.soundOff;
 
     const isDark = document.documentElement.dataset.theme === 'dark';
     themeButton.title = isDark ? TEXT.header.themeToLight : TEXT.header.themeToDark;
-    themeButton.setAttribute('aria-label', TEXT.header.themeLabel);
+    themeButton.setAttribute(
+      'aria-label',
+      `${TEXT.settings.themeLabel}: ${
+        isDark ? TEXT.settings.themeDark : TEXT.settings.themeLight
+      }`,
+    );
     themeButton.setAttribute('aria-pressed', String(isDark));
     const themeState = String(isDark);
     if (themeButton.dataset.theme !== themeState) {
       themeButton.dataset.theme = themeState;
       themeButton.replaceChildren(themeIcon(isDark));
     }
+    themeValue.textContent = isDark ? TEXT.settings.themeDark : TEXT.settings.themeLight;
   }
 
   function toggleSound(): void {
@@ -466,7 +624,7 @@ function runGame(
     }
     state.nativeLanguage = previousNative;
     state.activeLanguage = previousActive;
-    nativeSelect.value = previousNative;
+    syncNativeButtons();
   }
 
   function changeLanguage(language: LanguageId): void {
@@ -474,6 +632,10 @@ function runGame(
     selected = [];
     exchangeMessage = null;
     shopMessage = null;
+    focusedCard = null;
+    listDetailOpen = false;
+    focusedAlbum = null;
+    albumDetailOpen = false;
     invalidateFeedback();
     session = null;
     persist();
@@ -731,6 +893,8 @@ function runGame(
 
   // --- Pestaña Lista -------------------------------------------------------
   const listHandlers: ListTabHandlers = {
+    onSelectCard: handleSelectCard,
+    onCloseDetail: handleCloseDetail,
     onToggleExchange: handleToggleExchange,
     onConfirmExchange: handleConfirmExchange,
     onCancelExchange: handleCancelExchange,
@@ -762,7 +926,15 @@ function runGame(
   }
 
   function syncList(t: number, force: boolean): void {
-    const view = { state, now: t, selected, message: exchangeMessage, canSpeak };
+    const view = {
+      state,
+      now: t,
+      selected,
+      message: exchangeMessage,
+      canSpeak,
+      focusedCard,
+      detailOpen: listDetailOpen,
+    };
     const signature = listSignature(view);
     if (force || !listInstance || signature !== listSig) {
       listSig = signature;
@@ -770,6 +942,29 @@ function runGame(
       replacePanel(listInstance.element);
     }
     listInstance.update(t);
+  }
+
+  function handleSelectCard(conceptId: ConceptId): void {
+    focusedCard = conceptId;
+    if (mobileQuery.matches) {
+      listDetailOpen = true;
+    }
+    const t = now();
+    syncActiveTab(t, false);
+    if (listDetailOpen) {
+      tabPanel.querySelector<HTMLElement>('[data-sheet-focus]')?.focus({ preventScroll: true });
+    }
+  }
+
+  function handleCloseDetail(): void {
+    listDetailOpen = false;
+    const t = now();
+    syncActiveTab(t, false);
+    if (focusedCard) {
+      tabPanel
+        .querySelector<HTMLElement>(`[data-focus-id="card-${focusedCard}"]`)
+        ?.focus({ preventScroll: true });
+    }
   }
 
   function handleToggleExchange(conceptId: ConceptId): void {
@@ -810,6 +1005,8 @@ function runGame(
     const gainedLabel = `${gained.emoji}${gained.isAction ? '⚡' : ''} ${meaningOf(gained, native)}`;
     exchangeMessage = TEXT.list.exchangeDone(removedNames, gainedLabel);
     selected = [];
+    focusedCard = result.gained;
+    listDetailOpen = false;
     persist();
     playReward();
     continueAfterAction(now());
@@ -828,6 +1025,7 @@ function runGame(
       meaningOf(getConcept(conceptId), state.nativeLanguage),
     );
     selected = [];
+    listDetailOpen = false;
     persist();
     playReward();
     continueAfterAction(now());
@@ -981,6 +1179,10 @@ function runGame(
     selected = [];
     exchangeMessage = null;
     shopMessage = null;
+    focusedCard = null;
+    listDetailOpen = false;
+    focusedAlbum = null;
+    albumDetailOpen = false;
     noticeSlot.replaceChildren();
     invalidateFeedback();
     session = null;
@@ -995,11 +1197,40 @@ function runGame(
   }
 
   // --- Pestañas ------------------------------------------------------------
+  const albumsHandlers: AlbumsTabHandlers = {
+    onSelectAlbum: handleSelectAlbum,
+    onCloseAlbum: handleCloseAlbum,
+  };
+
   function syncAlbums(force: boolean): void {
-    const signature = albumsSignature(state);
+    const view = { state, focusedAlbum, detailOpen: albumDetailOpen };
+    const signature = albumsSignature(view);
     if (force || signature !== albumsSig) {
       albumsSig = signature;
-      replacePanel(createAlbumsTab(state));
+      replacePanel(createAlbumsTab(view, albumsHandlers));
+    }
+  }
+
+  function handleSelectAlbum(albumId: AlbumId): void {
+    focusedAlbum = albumId;
+    if (mobileQuery.matches) {
+      albumDetailOpen = true;
+    }
+    const t = now();
+    syncActiveTab(t, false);
+    if (albumDetailOpen) {
+      tabPanel.querySelector<HTMLElement>('[data-sheet-focus]')?.focus({ preventScroll: true });
+    }
+  }
+
+  function handleCloseAlbum(): void {
+    albumDetailOpen = false;
+    const t = now();
+    syncActiveTab(t, false);
+    if (focusedAlbum) {
+      tabPanel
+        .querySelector<HTMLElement>(`[data-focus-id="album-${focusedAlbum}"]`)
+        ?.focus({ preventScroll: true });
     }
   }
 
@@ -1031,6 +1262,8 @@ function runGame(
     if (activeTab === tab) {
       return;
     }
+    listDetailOpen = false;
+    albumDetailOpen = false;
     activeTab = tab;
     updateTabButtons();
     renderTabContent(now(), true);
@@ -1059,6 +1292,7 @@ function runGame(
 
   // --- Arranque ------------------------------------------------------------
   updateTabButtons();
+  syncNativeButtons();
   const startNow = now();
   updateHeader(startNow);
   ensureSession(startNow);
@@ -1067,6 +1301,13 @@ function runGame(
   persist();
 
   window.setInterval(tick, CONFIG.intervals.tickMs);
+  mobileQuery.addEventListener('change', () => {
+    if (!mobileQuery.matches && (listDetailOpen || albumDetailOpen)) {
+      listDetailOpen = false;
+      albumDetailOpen = false;
+      syncActiveTab(now(), false);
+    }
+  });
   window.addEventListener('pagehide', saveOnExit);
   window.addEventListener('beforeunload', saveOnExit);
   document.addEventListener('visibilitychange', () => {

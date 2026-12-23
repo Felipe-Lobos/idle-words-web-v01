@@ -116,7 +116,7 @@ function createBuyBlock(options: BuyBlockOptions): HTMLElement {
   ]);
 }
 
-interface UpgradeCardOptions {
+interface UpgradeRowOptions {
   kind: UpgradeKind;
   title: string;
   description: string;
@@ -128,7 +128,7 @@ interface UpgradeCardOptions {
   onBuy: () => void;
 }
 
-function createUpgradeCard(options: UpgradeCardOptions): HTMLElement {
+function createUpgradeRow(options: UpgradeRowOptions): HTMLElement {
   const { kind, title, description, current, level, maxLevel, cost, affordable, onBuy } = options;
   const maxed = cost === null;
   const reason = maxed
@@ -146,26 +146,30 @@ function createUpgradeCard(options: UpgradeCardOptions): HTMLElement {
       }),
     ),
   );
-  return h('article', { class: 'upgrade-card', dataset: { upgrade: kind } }, [
-    h('h4', { class: 'upgrade-card__title', text: title }),
-    h('p', { class: 'upgrade-card__desc', text: description }),
-    h('div', { class: 'upgrade-card__meta' }, [
+  return h('article', { class: 'upgrade-row', dataset: { upgrade: kind } }, [
+    h('div', { class: 'upgrade-row__top' }, [
+      h('div', { class: 'upgrade-row__copy' }, [
+        h('h4', { class: 'upgrade-row__title', text: title }),
+        h('p', { class: 'upgrade-row__desc', text: description }),
+      ]),
+      h('button', {
+        class: 'upgrade-card__buy upgrade-row__buy',
+        text: buttonText,
+        disabled: reason !== null,
+        title: reason ?? description,
+        attrs: { type: 'button' },
+        dataset: { focusId: `upgrade-${kind}` },
+        on: { click: onBuy },
+      }),
+    ]),
+    h('div', { class: 'upgrade-row__meta' }, [
       h('span', { text: current }),
       h('span', {
-        class: 'upgrade-card__level',
+        class: 'upgrade-row__level',
         text: TEXT.shop.upgrades[kind].level(level, maxLevel),
       }),
     ]),
     pips,
-    h('button', {
-      class: 'upgrade-card__buy',
-      text: buttonText,
-      disabled: reason !== null,
-      title: reason ?? description,
-      attrs: { type: 'button' },
-      dataset: { focusId: `upgrade-${kind}` },
-      on: { click: onBuy },
-    }),
     ...(reason ? [h('p', { class: 'shop-buy__reason', text: reason })] : []),
   ]);
 }
@@ -213,19 +217,49 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
     }
   });
 
-  const scopeRow = h('div', { class: 'shop-scope' }, [
-    h('label', {
-      class: 'field-label',
-      text: TEXT.shop.albumLabel,
-      attrs: { for: 'shop-album' },
-    }),
+  const scopeRow = h('label', { class: 'shop-scope', attrs: { for: 'shop-album' } }, [
+    h('span', { class: 'field-label', text: TEXT.shop.albumLabel }),
     albumSelect,
   ]);
 
-  const info = h('p', {
-    class: 'shop-info',
-    text: TEXT.shop.info(newToday, state.dailyLimit, scopeRemaining, scopeText),
-  });
+  const percent =
+    state.dailyLimit > 0 ? Math.min(100, Math.round((newToday / state.dailyLimit) * 100)) : 0;
+  const progressFill = h('span', { class: 'shop-progress__fill' });
+  progressFill.style.width = `${percent}%`;
+
+  const overview = h('div', { class: 'shop-overview' }, [
+    scopeRow,
+    h('div', { class: 'shop-stats' }, [
+      h('div', { class: 'shop-stat' }, [
+        h('span', { class: 'shop-stat__label', text: TEXT.shop.newTodayLabel }),
+        h('strong', {
+          class: 'shop-stat__value',
+          text: `${newToday}/${state.dailyLimit}`,
+        }),
+      ]),
+      h('div', { class: 'shop-stat' }, [
+        h('span', { class: 'shop-stat__label', text: TEXT.shop.remainingLabel }),
+        h('strong', {
+          class: 'shop-stat__value',
+          text: TEXT.shop.remainingValue(scopeRemaining, scopeText),
+        }),
+      ]),
+    ]),
+    h(
+      'div',
+      {
+        class: 'shop-progress',
+        attrs: {
+          role: 'progressbar',
+          'aria-label': TEXT.shop.newTodayLabel,
+          'aria-valuemin': '0',
+          'aria-valuemax': String(state.dailyLimit),
+          'aria-valuenow': String(newToday),
+        },
+      },
+      [progressFill],
+    ),
+  ]);
 
   const children: HTMLElement[] = [
     h('div', { class: 'tab-heading' }, [
@@ -235,8 +269,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
         attrs: { tabindex: '-1', 'data-focus-fallback': '' },
       }),
     ]),
-    scopeRow,
-    info,
+    overview,
   ];
 
   if (pendingOffer) {
@@ -312,7 +345,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
   children.push(
     h('h3', { class: 'shop-section-title', text: TEXT.shop.upgradesTitle }),
     h('div', { class: 'upgrades' }, [
-      createUpgradeCard({
+      createUpgradeRow({
         kind: 'production',
         title: TEXT.shop.upgrades.production.title(perLevelBonusPercent),
         description: TEXT.shop.upgrades.production.description(perLevelBonusPercent),
@@ -323,7 +356,7 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
         affordable: productionCost !== null && state.sparks >= productionCost,
         onBuy: () => handlers.onBuyUpgrade('production'),
       }),
-      createUpgradeCard({
+      createUpgradeRow({
         kind: 'dust',
         title: TEXT.shop.upgrades.dust.title,
         description: TEXT.shop.upgrades.dust.description(dustDurationMultiplier),
@@ -337,5 +370,9 @@ export function createShopTab(view: ShopTabView, handlers: ShopTabHandlers): HTM
     ]),
   );
 
-  return h('section', { class: 'tab-panel shop-tab', attrs: { 'aria-label': TEXT.shop.title } }, children);
+  return h(
+    'section',
+    { class: 'tab-panel shop-tab', attrs: { 'aria-label': TEXT.shop.title } },
+    children,
+  );
 }

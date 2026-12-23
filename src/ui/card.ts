@@ -106,7 +106,7 @@ export function renderCardFrame(
   emoji: string,
   isAction: boolean,
   progress: Pick<Progress, 'level' | 'golden'>,
-  size: 'sm' | 'md' = 'md',
+  size: 'sm' | 'md' | 'lg' = 'md',
   showLevel = true,
   options: CardFrameOptions = {},
 ): HTMLElement {
@@ -119,7 +119,8 @@ export function renderCardFrame(
     .filter(Boolean)
     .join(' ');
 
-  const children: HTMLElement[] = [renderEmoji(emoji, isAction, size === 'sm' ? 'sm' : 'md')];
+  const emojiSize: EmojiSize = size === 'sm' ? 'sm' : size === 'lg' ? 'lg' : 'md';
+  const children: HTMLElement[] = [renderEmoji(emoji, isAction, emojiSize)];
   if (showLevel) {
     children.push(h('span', { class: 'card-frame__level', text: TEXT.list.level(progress.level) }));
   }
